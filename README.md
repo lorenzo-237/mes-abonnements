@@ -1,0 +1,64 @@
+# Mes abonnements
+
+Petite app perso (Next.js 16 + Prisma 7 + PostgreSQL) pour suivre ses abonnements :
+comptes utilisateur (email + mot de passe, données séparées), comptes bancaires (CIC, Sumeria…) et leurs cartes (4 derniers chiffres + expiration), tags libres (PayPal, Lydia…), fréquence, prochaine échéance,
+adresses mail associées (perso, pro, jeux…), total mensuel / annuel par compte et par adresse,
+et un onglet Jeux vidéo (emoji, nom, adresse mail, notes).
+
+## Lancer en local
+
+Il faut un PostgreSQL (14+) avec une base et un utilisateur dédiés :
+
+```sql
+-- dans psql, en superutilisateur (postgres)
+CREATE USER abonnements WITH PASSWORD 'un-vrai-mot-de-passe';
+CREATE DATABASE abonnements OWNER abonnements;
+```
+
+```bash
+cp .env.example .env          # puis renseigne DATABASE_URL et AUTH_SECRET
+npm install                   # lance aussi `prisma generate`
+npm run db:migrate            # crée les tables (prisma migrate deploy)
+npm run dev
+```
+
+Pour faire évoluer le schéma : modifier `prisma/schema.prisma` puis `npx prisma migrate dev --name <nom>`
+(l'utilisateur doit pouvoir créer une base temporaire : `ALTER USER abonnements CREATEDB;`).
+
+`AUTH_SECRET` signe les cookies de session (16 caractères minimum) : `openssl rand -hex 32`.
+Le changer déconnecte tout le monde.
+
+Au premier lancement : crée ton compte sur `/inscription`, puis tes comptes (CIC, Sumeria), ajoute une carte à chacun, puis les abonnements (rattachés à une carte ; le compte en découle).
+
+## Déployer sur le VPS
+
+Installe PostgreSQL (`apt install postgresql`), crée l'utilisateur et la base comme ci-dessus (`sudo -u postgres psql`).
+
+```bash
+git clone … && cd abonnements
+cp .env.example .env && nano .env      # vrais DATABASE_URL / AUTH_SECRET
+npm ci
+npm run db:migrate                      # prisma migrate deploy
+npm run build
+pm2 start npm --name abonnements -- start   # ou un service systemd, port 3000
+```
+
+Mets un reverse proxy HTTPS devant (Caddy : `abos.mondomaine.fr { reverse_proxy localhost:3000 }`).
+En production le cookie de session est `secure` : **l'app ne marche qu'en HTTPS**.
+
+Mise à jour : `git pull && npm ci && npm run db:migrate && npm run build && pm2 restart abonnements`.
+
+Scripts d'installation : npm 12+ ne lance que ceux listés dans `allowScripts` (package.json), et pour la version exacte.
+Après une mise à jour de `prisma`, relance `npm install-scripts approve prisma @prisma/engines`.
+
+Sauvegarde : `pg_dump -Fc abonnements > abonnements-$(date +%F).dump` en cron ; restauration avec `pg_restore -d abonnements --clean <fichier>`.
+
+## Fonctionnement
+
+- **Date d'un prélèvement** : n'importe quelle date passée ou future d'un prélèvement ; l'app en déduit la prochaine échéance
+  (le 31 devient le dernier jour des mois courts).
+- **Équiv. / mois** : un abonnement annuel de 12 € compte 1 €/mois dans les totaux.
+- **Cartes** : alerte 90 jours avant la fin du mois d'expiration. Quand tu reçois la nouvelle carte, ajoute-la puis
+  « Tout basculer » depuis l'ancienne ; une carte sans abonnement peut être supprimée.
+- **Actif** décoché : gardé dans la liste mais exclu des totaux.
+- Tests des calculs : `npm test`.

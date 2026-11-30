@@ -1,0 +1,83 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id            Int            @id @default(autoincrement())
+  email         String         @unique // stocké en minuscules
+  passwordHash  String // scrypt "sel:hash" en hex
+  soonDays      Int            @default(90) // alerte « expire bientôt » : jours avant la fin de validité d'une carte
+  createdAt     DateTime       @default(now())
+  accounts      Account[]
+  subscriptions Subscription[]
+  emails        EmailAddress[]
+  games         Game[]
+}
+
+// Comptes bancaires (CIC, Sumeria…)
+model Account {
+  id     Int    @id @default(autoincrement())
+  name   String
+  userId Int
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cards  Card[]
+
+  @@unique([userId, name])
+}
+
+model Card {
+  id            Int            @id @default(autoincrement())
+  last4         String // 4 derniers chiffres
+  expMonth      Int // 1-12
+  expYear       Int // ex. 2027
+  accountId     Int
+  account       Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  subscriptions Subscription[]
+}
+
+// Adresses mail suivies (perso, pro, jeux…), sans lien avec l'email de connexion.
+model EmailAddress {
+  id            Int            @id @default(autoincrement())
+  address       String
+  userId        Int
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscriptions Subscription[]
+  games         Game[]
+
+  @@unique([userId, address])
+}
+
+model Subscription {
+  id          Int           @id @default(autoincrement())
+  name        String
+  amountCents Int // montant en centimes, évite les erreurs d'arrondi
+  frequency   String // WEEKLY | MONTHLY | QUARTERLY | YEARLY (validé dans le code)
+  startDate   DateTime // date d'un prélèvement (sert d'ancre pour calculer les suivants)
+  tags        String? // tags libres séparés par des virgules (PayPal, Lydia…)
+  category    String?
+  notes       String?
+  active      Boolean       @default(true)
+  cardId      Int
+  card        Card          @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  emailId     Int?
+  email       EmailAddress? @relation(fields: [emailId], references: [id], onDelete: SetNull)
+  userId      Int
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime      @default(now())
+}
+
+model Game {
+  id      Int           @id @default(autoincrement())
+  name    String
+  emoji   String        @default("🎮")
+  notes   String?
+  emailId Int?
+  email   EmailAddress? @relation(fields: [emailId], references: [id], onDelete: SetNull)
+  userId  Int
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+}

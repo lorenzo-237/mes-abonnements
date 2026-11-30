@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "User" ADD COLUMN     "soonDays" INTEGER NOT NULL DEFAULT 90;
+
