@@ -40,13 +40,13 @@ cp .env.example .env && nano .env      # vrais DATABASE_URL / AUTH_SECRET
 npm ci
 npm run db:migrate                      # prisma migrate deploy
 npm run build
-pm2 start npm --name abonnements -- start   # ou un service systemd, port 3000
+pm2 start ecosystem.config.cjs && pm2 save   # port 4067 (script start de package.json)
 ```
 
-Mets un reverse proxy HTTPS devant (Caddy : `abos.mondomaine.fr { reverse_proxy localhost:3000 }`).
+Mets un reverse proxy HTTPS devant (Caddy : `abos.mondomaine.fr { reverse_proxy localhost:4067 }`).
 En production le cookie de session est `secure` : **l'app ne marche qu'en HTTPS**.
 
-Mise à jour : `git pull && npm ci && npm run db:migrate && npm run build && pm2 restart abonnements`.
+Mise à jour : `git pull && npm ci && npm run db:migrate && npm run build && pm2 restart mes-abonnements`.
 
 Scripts d'installation : npm 12+ ne lance que ceux listés dans `allowScripts` (package.json), et pour la version exacte.
 Après une mise à jour de `prisma`, relance `npm install-scripts approve prisma @prisma/engines`.
