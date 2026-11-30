@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
+    "start": "next start -p 4067",
     "lint": "eslint",
     "test": "node --test src/lib/billing.test.ts src/lib/auth.test.ts",
     "postinstall": "prisma generate",
