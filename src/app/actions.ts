@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { AUTH_COOKIE, SESSION_DAYS, createSession, hashPassword, isEmail, normalizeEmail, verifyPassword } from "@/lib/auth";
 import { requireUser } from "@/lib/session";
-import { isFrequency, parseAmountToCents, parseExpiry, parseTags, todayUTC } from "@/lib/billing";
+import { isFrequency, isMonth, parseAmountToCents, parseExpiry, parseQuantity, todayUTC } from "@/lib/billing";
 
 const refresh = () => revalidatePath("/", "layout");
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
@@ -104,7 +104,8 @@ async function readSubscription(formData: FormData, userId: number) {
     name,
     ...(await readSchedule(formData, userId)),
     emailId: await ownedEmailId(formData, userId),
-    tags: parseTags(text(formData, "tags")).join(",") || null,
+    paidVia: text(formData, "paidVia").slice(0, 40) || null,
+    store: text(formData, "store").slice(0, 40) || null,
     active,
     wantCancel: active && formData.get("wantCancel") === "on",
     category: text(formData, "category") || null,
@@ -158,11 +159,22 @@ export async function deleteAccount(id: number) {
   refresh();
 }
 
-export async function createCard(accountId: number, formData: FormData) {
-  const userId = await requireUser();
+function readCard(formData: FormData) {
   const last4 = text(formData, "last4");
   const exp = parseExpiry(text(formData, "expiry"));
   if (!/^\d{4}$/.test(last4) || !exp) throw new Error("Carte invalide : 4 chiffres et une expiration MM/AAAA.");
+  return { last4, ...exp };
+}
+
+export async function updateCard(id: number, formData: FormData) {
+  const userId = await requireUser();
+  await prisma.card.updateMany({ where: { id, account: { userId } }, data: readCard(formData) });
+  refresh();
+}
+
+export async function createCard(accountId: number, formData: FormData) {
+  const userId = await requireUser();
+  const { last4, ...exp } = readCard(formData);
   if (!(await prisma.account.findFirst({ where: { id: accountId, userId } }))) throw new Error("Compte inconnu.");
   await prisma.card.create({ data: { last4, ...exp, accountId } });
   refresh();
@@ -217,11 +229,24 @@ export async function deleteIncome(id: number) {
 
 // ---------- Adresses mail suivies ----------
 
-export async function createEmail(formData: FormData) {
-  const userId = await requireUser();
+function readEmail(formData: FormData) {
   const address = normalizeEmail(text(formData, "address"));
   if (!isEmail(address)) throw new Error("Adresse mail invalide.");
-  await prisma.emailAddress.upsert({ where: { userId_address: { userId, address } }, create: { address, userId }, update: {} });
+  return { address, category: text(formData, "category").slice(0, 40) || null };
+}
+
+export async function createEmail(formData: FormData) {
+  const userId = await requireUser();
+  const { address, category } = readEmail(formData);
+  await prisma.emailAddress.upsert({ where: { userId_address: { userId, address } }, create: { address, category, userId }, update: { category } });
+  refresh();
+}
+
+export async function updateEmail(id: number, formData: FormData) {
+  const userId = await requireUser();
+  const data = readEmail(formData);
+  if (await prisma.emailAddress.findFirst({ where: { userId, address: data.address, NOT: { id } } })) throw new Error("Cette adresse existe déjà.");
+  await prisma.emailAddress.updateMany({ where: { id, userId }, data });
   refresh();
 }
 
@@ -229,6 +254,119 @@ export async function createEmail(formData: FormData) {
 export async function deleteEmail(id: number) {
   const userId = await requireUser();
   await prisma.emailAddress.deleteMany({ where: { id, userId } });
+  refresh();
+}
+
+// ---------- Budget du mois ----------
+
+export async function setBudget(formData: FormData) {
+  const userId = await requireUser();
+  const accountId = await ownedAccountId(formData, "accountId", userId);
+  const month = text(formData, "month");
+  const amountCents = parseAmountToCents(text(formData, "amount"));
+  if (accountId === null || !isMonth(month) || amountCents === null) throw new Error("Budget invalide : vérifie le compte, le mois et le montant.");
+  await prisma.budget.upsert({
+    where: { accountId_month: { accountId, month } },
+    create: { accountId, month, amountCents, userId },
+    update: { amountCents },
+  });
+  refresh();
+}
+
+async function readExpense(formData: FormData, userId: number) {
+  const amountCents = parseAmountToCents(text(formData, "amount"));
+  const category = (text(formData, "categoryOther") || text(formData, "category")).slice(0, 40); // « Autre » saisi l'emporte
+  const date = new Date((text(formData, "date") || todayUTC().toISOString().slice(0, 10)) + "T00:00:00Z");
+  const accountId = await ownedAccountId(formData, "accountId", userId);
+  if (amountCents === null || amountCents === 0 || !category || isNaN(date.getTime()) || accountId === null) {
+    throw new Error("Dépense invalide : vérifie le montant, la catégorie et la date.");
+  }
+  return {
+    amountCents,
+    category,
+    date,
+    accountId,
+    label: text(formData, "label").slice(0, 80) || null,
+    notes: text(formData, "notes") || null,
+    offBudget: formData.get("offBudget") === "on",
+    fromSavings: formData.get("fromSavings") === "on",
+  };
+}
+
+export async function createExpense(formData: FormData) {
+  const userId = await requireUser();
+  await prisma.expense.create({ data: { ...(await readExpense(formData, userId)), userId } });
+  refresh();
+}
+
+export async function updateExpense(id: number, formData: FormData) {
+  const userId = await requireUser();
+  await prisma.expense.updateMany({ where: { id, userId }, data: await readExpense(formData, userId) });
+  refresh();
+}
+
+export async function deleteExpense(id: number) {
+  const userId = await requireUser();
+  await prisma.expense.deleteMany({ where: { id, userId } });
+  refresh();
+}
+
+// ---------- Crypto (suivi seulement) ----------
+
+async function readCryptoAccount(formData: FormData, userId: number) {
+  const provider = text(formData, "provider");
+  if (!provider) throw new Error("Le fournisseur est obligatoire.");
+  return {
+    provider,
+    wallet: text(formData, "wallet") || "Spot",
+    notes: text(formData, "notes") || null,
+    emailId: await ownedEmailId(formData, userId),
+  };
+}
+
+export async function createCryptoAccount(formData: FormData) {
+  const userId = await requireUser();
+  await prisma.cryptoAccount.create({ data: { ...(await readCryptoAccount(formData, userId)), userId } });
+  refresh();
+}
+
+export async function updateCryptoAccount(id: number, formData: FormData) {
+  const userId = await requireUser();
+  await prisma.cryptoAccount.updateMany({ where: { id, userId }, data: await readCryptoAccount(formData, userId) });
+  refresh();
+}
+
+export async function deleteCryptoAccount(id: number) {
+  const userId = await requireUser();
+  await prisma.cryptoAccount.deleteMany({ where: { id, userId } });
+  refresh();
+}
+
+function readHolding(formData: FormData) {
+  const symbol = text(formData, "symbol").toUpperCase().slice(0, 15);
+  const quantity = parseQuantity(text(formData, "quantity"));
+  const value = text(formData, "value");
+  const valueUsdtCents = value ? parseAmountToCents(value) : null;
+  if (!symbol || quantity === null || (value && valueUsdtCents === null)) throw new Error("Ligne invalide : vérifie le symbole, la quantité et la valeur.");
+  return { symbol, quantity, valueUsdtCents };
+}
+
+export async function createHolding(cryptoAccountId: number, formData: FormData) {
+  const userId = await requireUser();
+  if (!(await prisma.cryptoAccount.findFirst({ where: { id: cryptoAccountId, userId } }))) throw new Error("Compte crypto inconnu.");
+  await prisma.cryptoHolding.create({ data: { ...readHolding(formData), cryptoAccountId } });
+  refresh();
+}
+
+export async function updateHolding(id: number, formData: FormData) {
+  const userId = await requireUser();
+  await prisma.cryptoHolding.updateMany({ where: { id, cryptoAccount: { userId } }, data: readHolding(formData) });
+  refresh();
+}
+
+export async function deleteHolding(id: number) {
+  const userId = await requireUser();
+  await prisma.cryptoHolding.deleteMany({ where: { id, cryptoAccount: { userId } } });
   refresh();
 }
 

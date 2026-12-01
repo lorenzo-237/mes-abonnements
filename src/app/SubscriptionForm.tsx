@@ -1,5 +1,4 @@
-import { FREQUENCIES, parseTags } from "@/lib/billing";
-import { TagInput } from "./TagInput";
+import { FREQUENCIES } from "@/lib/billing";
 
 type CardOption = { id: number; label: string };
 type Values = {
@@ -8,7 +7,8 @@ type Values = {
   frequency: string;
   startDate: Date;
   cardId: number;
-  tags: string | null;
+  paidVia: string | null;
+  store: string | null;
   emailId: number | null;
   active: boolean;
   wantCancel: boolean;
@@ -22,14 +22,12 @@ export const button = "btn";
 export function SubscriptionForm({
   action,
   cards,
-  tags,
   emails,
   values,
   submitLabel,
 }: {
   action: (formData: FormData) => Promise<void>;
   cards: CardOption[];
-  tags: string[];
   emails: { id: number; address: string }[];
   values?: Values;
   submitLabel: string;
@@ -76,10 +74,14 @@ export function SubscriptionForm({
         Catégorie
         <input name="category" list="categories" defaultValue={v?.category ?? ""} placeholder="Streaming, Domaine, Hébergement…" className={input} />
       </label>
-      <div className="grid gap-1 text-sm font-medium sm:col-span-2">
-        <span>Tags <span className="font-normal text-muted">(PayPal, Lydia… libre)</span></span>
-        <TagInput name="tags" defaultValue={parseTags(v?.tags ?? null)} suggestions={tags} />
-      </div>
+      <label className="grid gap-1 text-sm font-medium">
+        <span>Payé via <span className="font-normal text-muted">(vide = direct)</span></span>
+        <input name="paidVia" list="paid-vias" defaultValue={v?.paidVia ?? ""} placeholder="PayPal, Lydia…" className={input} />
+      </label>
+      <label className="grid gap-1 text-sm font-medium">
+        <span>Plateforme <span className="font-normal text-muted">(où il est souscrit)</span></span>
+        <input name="store" list="stores" defaultValue={v?.store ?? ""} placeholder="Google Play, App Store, Steam…" className={input} />
+      </label>
       <label className="grid gap-1 text-sm font-medium sm:col-span-2">
         Notes
         <input name="notes" defaultValue={v?.notes ?? ""} className={input} />

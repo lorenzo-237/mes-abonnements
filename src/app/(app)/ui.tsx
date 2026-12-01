@@ -1,4 +1,4 @@
-import type { CardStatus } from "@/lib/billing";
+import { formatEUR, type CardStatus, type accountRecap } from "@/lib/billing";
 import { ThemeToggle } from "./ThemeToggle";
 
 export const statusChip: Record<CardStatus, string> = {
@@ -16,6 +16,30 @@ export const rankStyle: Record<number, { card: string; avatar: string }> = {
   5: { card: "border-rank-5/60 bg-rank-5/10", avatar: "bg-rank-5 text-surface" },
   6: { card: "border-rank-6/60 bg-rank-6/10", avatar: "bg-rank-6 text-surface" },
 };
+
+// Bilan mensuel d'un compte : reste en gros (vert/rouge), détail, et montant à virer s'il manque.
+export function RecapLines({ recap }: { recap: ReturnType<typeof accountRecap> }) {
+  const positive = recap.restCents >= 0;
+  return (
+    <>
+      <p className={`text-3xl font-bold tabular-nums ${positive ? "text-ok" : "text-danger"}`}>
+        {formatEUR(recap.restCents)}<span className="text-sm font-normal text-muted"> reste /mois</span>
+      </p>
+      <dl className="space-y-0.5 text-sm tabular-nums">
+        <div className="flex justify-between"><dt className="text-muted">Entrées</dt><dd className="text-ok">+ {formatEUR(recap.inCents)}</dd></div>
+        <div className="flex justify-between"><dt className="text-muted">Abonnements</dt><dd>− {formatEUR(recap.subsCents)}</dd></div>
+        {recap.transfersOutCents > 0 && (
+          <div className="flex justify-between"><dt className="text-muted">Virements vers mes comptes</dt><dd>− {formatEUR(recap.transfersOutCents)}</dd></div>
+        )}
+      </dl>
+      {!positive && (
+        <p className="rounded-xl bg-danger-soft p-2 text-sm text-danger">
+          À virer : <strong>{formatEUR(-recap.restCents)}</strong> par mois pour couvrir les abonnements.
+        </p>
+      )}
+    </>
+  );
+}
 
 export function Loading() {
   return <p className="card animate-pulse p-6 text-center text-muted">Chargement…</p>;

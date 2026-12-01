@@ -3,12 +3,12 @@ import { Suspense } from "react";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import {
-  FREQUENCIES, accountRecap, cardStatus, parseCardFilter, topRanks, parseTags, toggleCardFilter, daysFromNow, formatDate, formatEUR, formatExpiry, isFrequency, monthlyCents, nextPayment, yearlyCents,
+  FREQUENCIES, accountRecap, cardStatus, parseCardFilter, topRanks, toggleCardFilter, daysFromNow, formatDate, formatEUR, formatExpiry, isFrequency, monthlyCents, nextPayment, yearlyCents,
 } from "@/lib/billing";
 import { createSubscription, deleteSubscription, markCancelled, updateSubscription } from "@/app/actions";
 import { ConfirmButton } from "@/app/ConfirmButton";
 import { SubscriptionForm } from "@/app/SubscriptionForm";
-import { Loading, PageTitle, rankStyle, statusChip } from "./ui";
+import { Loading, PageTitle, RecapLines, rankStyle, statusChip } from "./ui";
 import { Sheet } from "./Sheet";
 import { subscriptionFormOptions } from "./formOptions";
 
@@ -37,7 +37,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
     searchParams,
     subscriptionFormOptions(userId),
   ]);
-  const { usableCards, allCards, categories, ...formOptions } = options;
+  const { usableCards, allCards, categories, paidVias, stores, ...formOptions } = options;
   const addButton =
     usableCards.length === 0 ? (
       <Link href="/config" className="btn shrink-0 px-3 py-1.5 text-sm">Ajouter une carte</Link>
@@ -57,9 +57,9 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
     .filter((s) => isFrequency(s.frequency) && shown(s.cardId))
     .map((s) => {
       const f = s.frequency as keyof typeof FREQUENCIES;
-      return { ...s, f, tagList: parseTags(s.tags), next: nextPayment(s.startDate, f), monthly: monthlyCents(s.amountCents, f), yearly: yearlyCents(s.amountCents, f) };
+      return { ...s, f, next: nextPayment(s.startDate, f), monthly: monthlyCents(s.amountCents, f), yearly: yearlyCents(s.amountCents, f) };
     })
-    .sort((a, b) => Number(b.active) - Number(a.active) || a.next.getTime() - b.next.getTime());
+    .sort((a, b) => Number(b.active) - Number(a.active) || b.monthly - a.monthly || a.name.localeCompare(b.name)); // du plus cher au moins cher
 
   const active = rows.filter((r) => r.active);
   const sum = (list: typeof rows, k: "monthly" | "yearly") => list.reduce((t, r) => t + r[k], 0);
@@ -80,7 +80,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
           {usableCards.length === 0 ? "Commence par créer un compte et une carte dans les réglages." : "Aucun abonnement pour l'instant."}
         </p>
         {addButton}
-        <CategoryList categories={categories} />
+        <Suggestions categories={categories} paidVias={paidVias} stores={stores} />
       </div>
     );
   }
@@ -104,7 +104,12 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
                   </p>
                 </div>
                 <form action={markCancelled.bind(null, r.id)}>
-                  <button className="btn btn-ghost shrink-0 px-3 py-1.5 text-sm">C&apos;est résilié</button>
+                  <ConfirmButton
+                    message={`As-tu bien résilié « ${r.name} » auprès du service ?\n\nL'abonnement passera inactif dès aujourd'hui : il sortira des totaux et du bilan des comptes, et restera visible en grisé dans la liste (réactivable en cochant « Actif »).`}
+                    className="btn btn-ghost shrink-0 px-3 py-1.5 text-sm"
+                  >
+                    C&apos;est résilié
+                  </ConfirmButton>
                 </form>
               </li>
             ))}
@@ -143,39 +148,19 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
         <div className="grid gap-4 sm:grid-cols-2">
           {accounts.map((a) => {
             const list = active.filter((r) => r.card.accountId === a.id);
-            const tags = parseTags(list.flatMap((r) => r.tagList).join(","));
             const recap = accountRecap(a.id, incomes, sum(list, "monthly"));
-            const positive = recap.restCents >= 0;
             return (
-              <div key={a.id} className="card space-y-2 p-4">
+              <Link key={a.id} href={`/compte/${a.id}`} className="card block space-y-2 p-4">
                 <div className="flex items-baseline justify-between gap-2">
                   <p className="font-semibold">{a.name}</p>
                   <p className="text-xs text-muted">{list.length} abo. · {formatEUR(sum(list, "yearly"))} /an</p>
                 </div>
-                <p className={`text-3xl font-bold tabular-nums ${positive ? "text-ok" : "text-danger"}`}>
-                  {formatEUR(recap.restCents)}<span className="text-sm font-normal text-muted"> reste /mois</span>
+                <RecapLines recap={recap} />
+                <p className="flex justify-between text-xs font-semibold text-primary">
+                  <span>{recap.inCents === 0 ? "Aucune entrée renseignée" : ""}</span>
+                  <span>Détail par catégorie ›</span>
                 </p>
-                <dl className="space-y-0.5 text-sm tabular-nums">
-                  <div className="flex justify-between"><dt className="text-muted">Entrées</dt><dd className="text-ok">+ {formatEUR(recap.inCents)}</dd></div>
-                  <div className="flex justify-between"><dt className="text-muted">Abonnements</dt><dd>− {formatEUR(recap.subsCents)}</dd></div>
-                  {recap.transfersOutCents > 0 && (
-                    <div className="flex justify-between"><dt className="text-muted">Virements vers mes comptes</dt><dd>− {formatEUR(recap.transfersOutCents)}</dd></div>
-                  )}
-                </dl>
-                {!positive && (
-                  <p className="rounded-xl bg-danger-soft p-2 text-sm text-danger">
-                    À virer : <strong>{formatEUR(-recap.restCents)}</strong> par mois pour couvrir les abonnements.
-                  </p>
-                )}
-                {recap.inCents === 0 && (
-                  <Link href="/config?onglet=entrees" className="block text-xs font-semibold text-primary">+ Renseigner ce qui entre sur ce compte</Link>
-                )}
-                {tags.map((t) => (
-                  <p key={t} className="text-xs text-muted">
-                    dont {t} : {formatEUR(sum(list.filter((r) => r.tagList.some((x) => x.toLowerCase() === t.toLowerCase())), "monthly"))} /mois
-                  </p>
-                ))}
-              </div>
+              </Link>
             );
           })}
         </div>
@@ -206,7 +191,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
           <h2 className="text-lg font-bold">Tous les abonnements</h2>
           {addButton}
         </div>
-        <CategoryList categories={categories} />
+        <Suggestions categories={categories} paidVias={paidVias} stores={stores} />
         <ul className="space-y-3">
           {rows.map((r) => {
             const status = statusOf.get(r.cardId)!;
@@ -230,7 +215,8 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
                     <span className="flex flex-wrap items-center gap-1 text-xs text-muted">
                       {r.card.account.name} •••• {r.card.last4}
                       {status !== "ok" && <span className={`chip ${statusChip[status]}`}>{status === "expired" ? "expirée" : "expire bientôt"}</span>}
-                      {r.tagList.map((t) => <span key={t} className="chip bg-primary-soft text-primary">{t}</span>)}
+                      {r.paidVia && <span className="chip bg-primary-soft text-primary">via {r.paidVia}</span>}
+                      {r.store && <span className="chip bg-primary-soft text-primary">{r.store}</span>}
                       {r.category && <span className="chip bg-bg text-muted">{r.category}</span>}
                     </span>
                     {r.email && <span className="block truncate text-xs text-muted">✉ {r.email.address}</span>}
@@ -290,11 +276,16 @@ function CardFilter({ accounts, selected }: { accounts: FilterAccount[]; selecte
   );
 }
 
-// Une seule <datalist> pour tous les formulaires de la page (les champs Catégorie la référencent par id).
-function CategoryList({ categories }: { categories: string[] }) {
+// Une seule <datalist> par liste pour tous les formulaires de la page (les champs la référencent par id).
+function Suggestions(lists: { categories: string[]; paidVias: string[]; stores: string[] }) {
+  const ids = { categories: "categories", paidVias: "paid-vias", stores: "stores" } as const;
   return (
-    <datalist id="categories">
-      {categories.map((c) => <option key={c} value={c} />)}
-    </datalist>
+    <>
+      {(Object.keys(ids) as (keyof typeof ids)[]).map((k) => (
+        <datalist key={k} id={ids[k]}>
+          {lists[k].map((v) => <option key={v} value={v} />)}
+        </datalist>
+      ))}
+    </>
   );
 }

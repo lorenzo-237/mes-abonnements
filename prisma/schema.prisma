@@ -8,16 +8,19 @@ datasource db {
 }
 
 model User {
-  id            Int            @id @default(autoincrement())
-  email         String         @unique // stocké en minuscules
+  id            Int             @id @default(autoincrement())
+  email         String          @unique // stocké en minuscules
   passwordHash  String // scrypt "sel:hash" en hex
-  soonDays      Int            @default(90) // alerte « expire bientôt » : jours avant la fin de validité d'une carte
-  createdAt     DateTime       @default(now())
+  soonDays      Int             @default(90) // alerte « expire bientôt » : jours avant la fin de validité d'une carte
+  createdAt     DateTime        @default(now())
   accounts      Account[]
   subscriptions Subscription[]
   emails        EmailAddress[]
   games         Game[]
   incomes       Income[]
+  budgets       Budget[]
+  expenses      Expense[]
+  cryptos       CryptoAccount[]
 }
 
 // Comptes bancaires (CIC, Sumeria…)
@@ -28,9 +31,11 @@ model Account {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   cards  Card[]
 
-  incomes        Income[] @relation("IncomeTo")
-  transfersOut   Income[] @relation("IncomeFrom")
+  incomes        Income[]  @relation("IncomeTo")
+  transfersOut   Income[]  @relation("IncomeFrom")
   purchasedGames Game[]
+  budgets        Budget[]
+  expenses       Expense[]
 
   @@unique([userId, name])
 }
@@ -62,12 +67,14 @@ model Card {
 
 // Adresses mail suivies (perso, pro, jeux…), sans lien avec l'email de connexion.
 model EmailAddress {
-  id            Int            @id @default(autoincrement())
+  id            Int             @id @default(autoincrement())
   address       String
+  category      String? // libre : jeux vidéo, perso, pro, freelance…
   userId        Int
-  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   subscriptions Subscription[]
   games         Game[]
+  cryptos       CryptoAccount[]
 
   @@unique([userId, address])
 }
@@ -78,7 +85,8 @@ model Subscription {
   amountCents Int // montant en centimes, évite les erreurs d'arrondi
   frequency   String // WEEKLY | MONTHLY | QUARTERLY | SEMIANNUAL | YEARLY (validé dans le code)
   startDate   DateTime // date d'un prélèvement (sert d'ancre pour calculer les suivants)
-  tags        String? // tags libres séparés par des virgules (PayPal, Lydia…)
+  paidVia     String? // intermédiaire de paiement : PayPal, Lydia… (une seule valeur)
+  store       String? // plateforme où l'abonnement est souscrit : Google Play, App Store, Steam…
   category    String?
   notes       String?
   active      Boolean       @default(true)
@@ -110,4 +118,57 @@ model Game {
   subscriptions     Subscription[] // abonnements successifs (arrêtés ou en cours)
   userId            Int
   user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// Budget du mois pour un compte : montant alloué aux dépenses courantes (mois au format "2026-12").
+model Budget {
+  id          Int     @id @default(autoincrement())
+  month       String
+  amountCents Int
+  accountId   Int
+  account     Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  userId      Int
+  user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, month])
+}
+
+// Dépense du quotidien, rattachée au budget du mois de sa date.
+model Expense {
+  id          Int      @id @default(autoincrement())
+  date        DateTime
+  amountCents Int
+  category    String
+  label       String?
+  notes       String?
+  offBudget   Boolean  @default(false) // hors budget : écart ou imprévu, compté quand même
+  fromSavings Boolean  @default(false) // payé avec de l'argent mis de côté : compté 0 dans le budget
+  accountId   Int
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+}
+
+// Compte crypto chez un fournisseur (Binance…), pour suivi seulement.
+model CryptoAccount {
+  id       Int             @id @default(autoincrement())
+  provider String
+  wallet   String          @default("Spot")
+  notes    String?
+  emailId  Int?
+  email    EmailAddress?   @relation(fields: [emailId], references: [id], onDelete: SetNull)
+  holdings CryptoHolding[]
+  userId   Int
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CryptoHolding {
+  id              Int           @id @default(autoincrement())
+  symbol          String // SUSHI, BTC…
+  quantity        String // gardé tel que saisi (beaucoup de décimales), point décimal
+  valueUsdtCents  Int? // dernière valeur relevée de cette ligne, en centimes d'USDT
+  updatedAt       DateTime      @updatedAt
+  cryptoAccountId Int
+  cryptoAccount   CryptoAccount @relation(fields: [cryptoAccountId], references: [id], onDelete: Cascade)
 }

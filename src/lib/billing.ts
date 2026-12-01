@@ -88,6 +88,36 @@ export const formatEUR = (cents: number) => eur.format(cents / 100);
 const dateFmt = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 export const formatDate = (d: Date) => dateFmt.format(d);
 
+// ---------- Budget du mois ----------
+
+export type Month = string; // "2026-12"
+export const monthOf = (d: Date): Month => d.toISOString().slice(0, 7);
+export const isMonth = (m: unknown): m is Month => typeof m === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(m);
+export function shiftMonth(m: Month, delta: number): Month {
+  const [y, mo] = m.split("-").map(Number);
+  return monthOf(new Date(Date.UTC(y, mo - 1 + delta, 1)));
+}
+// Bornes [début, fin) du mois, pour filtrer les dépenses par date.
+export const monthRange = (m: Month) => ({ gte: new Date(m + "-01T00:00:00Z"), lt: new Date(shiftMonth(m, 1) + "-01T00:00:00Z") });
+const monthFmt = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" });
+export const formatMonth = (m: Month) => monthFmt.format(new Date(m + "-01T00:00:00Z"));
+
+// Hors budget : compté (c'est un écart). Pris sur l'épargne : compté 0, affiché à part.
+export type ExpenseFlow = { amountCents: number; offBudget: boolean; fromSavings: boolean };
+export const countedCents = (e: ExpenseFlow) => (e.fromSavings ? 0 : e.amountCents);
+export function budgetSummary(allocatedCents: number, expenses: ExpenseFlow[]) {
+  const spentCents = expenses.reduce((t, e) => t + countedCents(e), 0);
+  const offBudgetCents = expenses.filter((e) => e.offBudget).reduce((t, e) => t + countedCents(e), 0);
+  const savingsCents = expenses.filter((e) => e.fromSavings).reduce((t, e) => t + e.amountCents, 0);
+  return { allocatedCents, spentCents, offBudgetCents, savingsCents, restCents: allocatedCents - spentCents };
+}
+
+// Quantité de crypto : "0,00451" -> "0.00451" (gardée en texte pour ne perdre aucune décimale). null si invalide.
+export function parseQuantity(input: string): string | null {
+  const s = input.trim().replace(/\s/g, "").replace(",", ".");
+  return /^\d+(\.\d+)?$/.test(s) ? s : null;
+}
+
 // "12,99" ou "12.99" -> 1299. Renvoie null si invalide.
 export function parseAmountToCents(input: string): number | null {
   const s = input.trim().replace(/\s/g, "").replace(",", ".");
@@ -95,13 +125,19 @@ export function parseAmountToCents(input: string): number | null {
   return Math.round(Number(s) * 100);
 }
 
-// "paypal, Lydia,,PayPal " -> ["paypal", "Lydia"] : sans vides ni doublons (casse ignorée), 30 caractères max par tag.
-export function parseTags(input: string | null): string[] {
-  const seen = new Set<string>();
-  return (input ?? "")
-    .split(",")
-    .map((t) => t.trim().slice(0, 30))
-    .filter((t) => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()));
+// Répartition d'une liste par clé (catégorie, moyen de paiement…) : chaque élément compte dans un seul groupe,
+// donc la somme des groupes égale le total. Clé vide -> `emptyLabel`. Trié du plus cher au moins cher.
+export function groupSum<T>(list: T[], key: (x: T) => string | null, value: (x: T) => number, emptyLabel: string) {
+  const groups = new Map<string, { label: string; cents: number; count: number }>();
+  for (const x of list) {
+    const label = key(x)?.trim() || emptyLabel;
+    const id = label.toLowerCase(); // « paypal » et « PayPal » : même groupe
+    const g = groups.get(id) ?? { label, cents: 0, count: 0 };
+    g.cents += value(x);
+    g.count++;
+    groups.set(id, g);
+  }
+  return [...groups.values()].sort((a, b) => b.cents - a.cents);
 }
 
 // Filtre de cartes dans l'URL (?cartes=1,4). Ids inconnus ignorés ; vide = toutes les cartes.

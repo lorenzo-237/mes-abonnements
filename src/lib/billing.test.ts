@@ -1,7 +1,7 @@
 // Lancer avec : npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nextPayment, monthlyCents, parseAmountToCents, isFrequency, cardStatus, parseExpiry, formatExpiry, parseTags, parseCardFilter, toggleCardFilter, paymentsBetween, topRanks, accountRecap } from "./billing.ts";
+import { nextPayment, monthlyCents, parseAmountToCents, isFrequency, cardStatus, parseExpiry, formatExpiry, parseCardFilter, toggleCardFilter, paymentsBetween, topRanks, accountRecap, groupSum, parseQuantity, isMonth, shiftMonth, monthRange, monthOf, budgetSummary } from "./billing.ts";
 
 const d = (s: string) => new Date(s + "T00:00:00Z");
 const iso = (x: Date) => x.toISOString().slice(0, 10);
@@ -47,10 +47,24 @@ test("expiration des cartes", () => {
   assert.equal(formatExpiry(3, 2027), "03/2027");
 });
 
-test("tags libres", () => {
-  assert.deepEqual(parseTags("paypal, Lydia,,PayPal "), ["paypal", "Lydia"]);
-  assert.deepEqual(parseTags(null), []);
-  assert.deepEqual(parseTags(" , "), []);
+test("quantité de crypto", () => {
+  assert.equal(parseQuantity(" 0,000451 "), "0.000451");
+  assert.equal(parseQuantity("1200"), "1200");
+  assert.equal(parseQuantity("1.2.3"), null);
+  assert.equal(parseQuantity("-1"), null);
+});
+
+test("répartition sans double comptage", () => {
+  const subs = [
+    { via: "PayPal", c: 500 },
+    { via: "paypal ", c: 300 },
+    { via: null, c: 1000 },
+    { via: "", c: 100 },
+  ];
+  assert.deepEqual(groupSum(subs, (x) => x.via, (x) => x.c, "Direct"), [
+    { label: "Direct", cents: 1100, count: 2 },
+    { label: "PayPal", cents: 800, count: 2 },
+  ]);
 });
 
 test("filtre de cartes", () => {
@@ -93,4 +107,26 @@ test("bilan d'un compte", () => {
   ];
   assert.deepEqual(accountRecap(CIC, incomes, 3000), { inCents: 250000, transfersOutCents: 5000, subsCents: 3000, outCents: 8000, restCents: 242000 });
   assert.equal(accountRecap(SUMERIA, incomes, 6000).restCents, -1000); // il manque 10 € par mois
+});
+
+test("mois du budget", () => {
+  assert.equal(isMonth("2026-12"), true);
+  assert.equal(isMonth("2026-13"), false);
+  assert.equal(isMonth(undefined), false);
+  assert.equal(shiftMonth("2026-12", 1), "2027-01");
+  assert.equal(shiftMonth("2026-01", -1), "2025-12");
+  assert.equal(monthOf(d("2026-12-31")), "2026-12");
+  const r = monthRange("2026-12");
+  assert.equal(iso(r.gte), "2026-12-01");
+  assert.equal(iso(r.lt), "2027-01-01");
+});
+
+test("bilan du budget : hors budget compté, épargne à zéro", () => {
+  const s = budgetSummary(50000, [
+    { amountCents: 10000, offBudget: false, fromSavings: false },
+    { amountCents: 30000, offBudget: true, fromSavings: false }, // imprévu
+    { amountCents: 80000, offBudget: false, fromSavings: true }, // payé avec l'épargne
+  ]);
+  assert.deepEqual(s, { allocatedCents: 50000, spentCents: 40000, offBudgetCents: 30000, savingsCents: 80000, restCents: 10000 });
+  assert.equal(budgetSummary(10000, [{ amountCents: 15000, offBudget: true, fromSavings: false }]).restCents, -5000);
 });

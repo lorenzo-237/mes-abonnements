@@ -66,6 +66,13 @@ Sauvegarde : `pg_dump -Fc abonnements > abonnements-$(date +%F).dump` en cron ; 
 - **Entrées d'argent** (Réglages › Entrées) : ce qui arrive chaque mois sur un compte. Entrée extérieure (salaire,
   remboursement) = ajout seul ; virement depuis un autre de mes comptes = ajouté ici et retiré de l'autre.
   L'accueil affiche par compte : entrées − abonnements − virements sortants = reste (vert / rouge, avec le montant à virer).
+- **Payé via / Plateforme** : deux champs à valeur unique par abonnement (ex. via PayPal, sur Google Play) ;
+  chaque répartition tombe juste, sans double comptage. Détail par catégorie, moyen de paiement et plateforme
+  en touchant un compte sur l'accueil (`/compte/[id]`).
+- **Budget** (onglet) : par compte et par mois, montant alloué aux dépenses du quotidien, saisie rapide par catégorie.
+  « Hors budget » = compté (écart, imprévu) ; « Pris sur l'épargne » = compté 0.
+- **Crypto** (Réglages › Crypto) : fournisseur, portefeuille, adresse mail, et par crypto la quantité et la dernière valeur en USDT.
+- **Adresses mail** : catégorie libre (jeux vidéo, perso, pro, freelance…), regroupées par catégorie.
 - **Jeux** : achat unique (prix, date, compte) et/ou abonnements successifs (démarrer, arrêter, reprendre) avec historique
   et total dépensé. L'abonnement en cours d'un jeu apparaît dans le suivi des abonnements.
 - Tests des calculs : `npm test`.
