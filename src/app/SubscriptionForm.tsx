@@ -4,6 +4,7 @@ import { useState } from "react";
 import { FREQUENCIES, formatDate, formatEUR, isFrequency, monthlyCents, nextPayment, parseAmountToCents, todayUTC } from "@/lib/billing";
 import type { PaymentOption } from "./(app)/formOptions";
 import { PaymentChips } from "./PaymentChips";
+import { ClearableDate } from "./ClearableDate";
 import { KNOWN_SERVICES } from "./services";
 
 type Values = {
@@ -117,10 +118,10 @@ export function SubscriptionForm({
               {emails.map((e) => <option key={e.id} value={e.id}>{e.address}</option>)}
             </select>
           </label>
-          <label className="grid gap-1 text-sm font-medium">
+          <div className="grid gap-1 text-sm font-medium">
             <span>Fin <span className="font-normal text-muted">(vide = en cours)</span></span>
-            <input type="date" name="endDate" defaultValue={v?.endedAt ? iso(v.endedAt) : ""} className="field" />
-          </label>
+            <ClearableDate name="endDate" label="Date de fin" defaultValue={v?.endedAt ? iso(v.endedAt) : ""} />
+          </div>
           <label className="flex items-center gap-2 self-end pb-2 text-sm font-medium">
             <input type="checkbox" className="size-5 accent-primary" name="wantCancel" defaultChecked={v?.wantCancel} /> Souhaite résilier
           </label>

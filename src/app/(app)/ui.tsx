@@ -1,3 +1,4 @@
+import { ViewTransition } from "react";
 import { formatEUR, type CardStatus, type accountRecap } from "@/lib/billing";
 import { ThemeToggle } from "./ThemeToggle";
 import { ModulesMenu } from "./ModulesMenu";
@@ -44,6 +45,16 @@ export function RecapLines({ recap }: { recap: ReturnType<typeof accountRecap> }
 
 export function Loading() {
   return <p className="card animate-pulse p-6 text-center text-muted">Chargement…</p>;
+}
+
+// Glissement horizontal entre pages (types posés par les liens : nav-forward / nav-back), à placer dans chaque page.tsx.
+const slide = { "nav-forward": "nav-forward", "nav-back": "nav-back", default: "none" };
+export function PageTransition({ children }: { children: React.ReactNode }) {
+  return (
+    <ViewTransition enter={slide} exit={slide} default="none">
+      <div className="space-y-6">{children}</div>
+    </ViewTransition>
+  );
 }
 
 export function PageTitle({ children }: { children: React.ReactNode }) {

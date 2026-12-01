@@ -6,19 +6,19 @@ import { requireUser } from "@/lib/session";
 import { FREQUENCIES, formatDate, formatEUR, isFrequency, monthlyCents, nextPayment, paymentsBetween, todayUTC, isEnded, paymentLabel } from "@/lib/billing";
 import { deleteGame, startGameSubscription, stopGameSubscription, updateGame } from "@/app/actions";
 import { ConfirmButton } from "@/app/ConfirmButton";
-import { Loading } from "../../ui";
+import { Loading, PageTransition } from "../../ui";
 import { GameForm } from "../GameForm";
 import { PaymentChips } from "@/app/PaymentChips";
 import { subscriptionFormOptions } from "../../formOptions";
 
 export default function EditGamePage({ params }: PageProps<"/jeux/[id]">) {
   return (
-    <>
-      <Link href="/jeux" className="text-sm font-medium text-primary">← Retour</Link>
+    <PageTransition>
+      <Link href="/jeux" transitionTypes={["nav-back"]} className="text-sm font-medium text-primary">← Retour</Link>
       <Suspense fallback={<Loading />}>
         <Edit params={params} />
       </Suspense>
-    </>
+    </PageTransition>
   );
 }
 

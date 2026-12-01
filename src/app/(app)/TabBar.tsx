@@ -25,10 +25,14 @@ export function Tabs({ active }: { active?: string | null }) {
       <ul className="mx-auto grid max-w-2xl grid-cols-3">
         {TABS.map((t) => {
           const on = active !== undefined && t.segment === active;
+          // Onglet à droite de l'onglet actuel : la page glisse vers la gauche, et inversement.
+          const from = TABS.findIndex((x) => x.segment === active);
+          const direction = from === -1 || TABS.indexOf(t) < from ? "nav-back" : "nav-forward";
           return (
             <li key={t.href}>
               <Link
                 href={t.href}
+                transitionTypes={[direction]}
                 aria-current={on ? "page" : undefined}
                 className={`flex flex-col items-center gap-1 py-2 text-xs font-semibold ${on ? "text-primary" : "text-muted"}`}
               >

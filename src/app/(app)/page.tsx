@@ -10,18 +10,18 @@ import { changePrice, createSubscription, deleteSubscription, markCancelled, upd
 import { ConfirmButton } from "@/app/ConfirmButton";
 import { SubscriptionForm } from "@/app/SubscriptionForm";
 import { KNOWN_SERVICES } from "@/app/services";
-import { Loading, PageTitle, RecapLines, rankStyle, statusChip } from "./ui";
+import { Loading, PageTitle, RecapLines, rankStyle, statusChip, PageTransition } from "./ui";
 import { Sheet } from "./Sheet";
 import { subscriptionFormOptions } from "./formOptions";
 
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
-    <>
+    <PageTransition>
       <PageTitle>Mes abonnements</PageTitle>
       <Suspense fallback={<Loading />}>
         <Dashboard searchParams={searchParams} />
       </Suspense>
-    </>
+    </PageTransition>
   );
 }
 
@@ -191,7 +191,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
             const list = running.filter((r) => r.accountId === a.id);
             const recap = accountRecap(a.id, incomes, sum(list, "monthly"));
             return (
-              <Link key={a.id} href={`/compte/${a.id}`} className="card block space-y-2 p-4">
+              <Link key={a.id} href={`/compte/${a.id}`} transitionTypes={["nav-forward"]} className="card block space-y-2 p-4">
                 <div className="flex items-baseline justify-between gap-2">
                   <p className="font-semibold">{a.name}</p>
                   <p className="text-xs text-muted">{list.length} abo. · {formatEUR(sum(list, "yearly"))} /an</p>

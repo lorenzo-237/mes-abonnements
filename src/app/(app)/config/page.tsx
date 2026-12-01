@@ -9,7 +9,7 @@ import {
 } from "@/app/actions";
 import { formatEUR } from "@/lib/billing";
 import { ConfirmButton } from "@/app/ConfirmButton";
-import { Loading, PageTitle, statusChip } from "../ui";
+import { Loading, PageTitle, statusChip, PageTransition } from "../ui";
 import { Sheet } from "../Sheet";
 import { IncomeForm } from "./IncomeForm";
 import { CardForm } from "./CardForm";
@@ -26,12 +26,12 @@ type Tab = (typeof TABS)[number]["id"];
 
 export default function ConfigPage({ searchParams }: PageProps<"/config">) {
   return (
-    <>
+    <PageTransition>
       <PageTitle>Réglages</PageTitle>
       <Suspense fallback={<Loading />}>
         <Settings searchParams={searchParams} />
       </Suspense>
-    </>
+    </PageTransition>
   );
 }
 

@@ -114,3 +114,66 @@ body {
     white-space: nowrap;
   }
 }
+
+/* ---------- Animations ---------- */
+
+/* Changement de page : glissement horizontal court (types nav-forward / nav-back posés par les liens). */
+::view-transition-old(.nav-forward) {
+  --slide-offset: -48px;
+  animation: 120ms ease-in both fade reverse, 280ms ease-in-out both slide reverse;
+}
+::view-transition-new(.nav-forward) {
+  --slide-offset: 48px;
+  animation: 180ms ease-out 100ms both fade, 280ms ease-in-out both slide;
+}
+::view-transition-old(.nav-back) {
+  --slide-offset: 48px;
+  animation: 120ms ease-in both fade reverse, 280ms ease-in-out both slide reverse;
+}
+::view-transition-new(.nav-back) {
+  --slide-offset: -48px;
+  animation: 180ms ease-out 100ms both fade, 280ms ease-in-out both slide;
+}
+@keyframes fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes slide {
+  from { translate: var(--slide-offset); }
+  to { translate: 0; }
+}
+
+/* Menu latéral (glisse depuis la gauche) et sheets (montent du bas), à l'ouverture comme à la fermeture. */
+dialog.drawer,
+dialog.sheet {
+  transition: translate 260ms cubic-bezier(0.2, 0.8, 0.2, 1), overlay 260ms allow-discrete, display 260ms allow-discrete;
+}
+dialog.drawer { translate: -100% 0; }
+dialog.sheet { translate: 0 100%; }
+dialog.drawer[open],
+dialog.sheet[open] { translate: 0 0; }
+@starting-style {
+  dialog.drawer[open] { translate: -100% 0; }
+  dialog.sheet[open] { translate: 0 100%; }
+}
+dialog.drawer::backdrop,
+dialog.sheet::backdrop {
+  background-color: rgb(0 0 0 / 0);
+  transition: background-color 260ms, overlay 260ms allow-discrete, display 260ms allow-discrete;
+}
+dialog.drawer[open]::backdrop,
+dialog.sheet[open]::backdrop { background-color: rgb(0 0 0 / 0.4); }
+@starting-style {
+  dialog.drawer[open]::backdrop,
+  dialog.sheet[open]::backdrop { background-color: rgb(0 0 0 / 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) { animation: none !important; }
+  dialog.drawer,
+  dialog.sheet,
+  dialog.drawer::backdrop,
+  dialog.sheet::backdrop { transition: none; }
+}

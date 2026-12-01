@@ -3,19 +3,19 @@ import { Suspense } from "react";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import { createGame } from "@/app/actions";
-import { Loading, PageTitle } from "../ui";
+import { Loading, PageTitle, PageTransition } from "../ui";
 import { GameForm } from "./GameForm";
 import { Sheet } from "../Sheet";
 import { FREQUENCIES, formatDate, formatEUR, isFrequency, notEndedOn, todayUTC } from "@/lib/billing";
 
 export default function GamesPage() {
   return (
-    <>
+    <PageTransition>
       <PageTitle>Jeux vidéo</PageTitle>
       <Suspense fallback={<Loading />}>
         <Games />
       </Suspense>
-    </>
+    </PageTransition>
   );
 }
 
@@ -36,7 +36,7 @@ async function Games() {
         <ul className="space-y-3">
           {games.map((g) => (
             <li key={g.id}>
-              <Link href={`/jeux/${g.id}`} className="card flex items-start gap-3 p-3">
+              <Link href={`/jeux/${g.id}`} transitionTypes={["nav-forward"]} className="card flex items-start gap-3 p-3">
                 <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary-soft text-2xl" aria-hidden>{g.emoji}</span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">{g.name}</p>

@@ -1,3 +1,4 @@
+import { ClearableDate } from "@/app/ClearableDate";
 const EMOJIS = ["🎮", "⚔️", "🏎️", "⚽", "🧙", "🔫", "🧱", "🐉", "🏰", "🚀", "🃏", "🧟", "🐾", "🌍"];
 
 type Values = {
@@ -51,10 +52,10 @@ export function GameForm({
           Prix (€)
           <input name="purchaseAmount" inputMode="decimal" placeholder="59,99" defaultValue={values?.purchaseCents != null ? (values.purchaseCents / 100).toFixed(2).replace(".", ",") : ""} className="field" />
         </label>
-        <label className="grid gap-1 text-sm font-medium">
+        <div className="grid gap-1 text-sm font-medium">
           Date d&apos;achat
-          <input type="date" name="purchaseDate" defaultValue={values?.purchaseDate?.toISOString().slice(0, 10)} className="field" />
-        </label>
+          <ClearableDate name="purchaseDate" label="Date d'achat" defaultValue={values?.purchaseDate?.toISOString().slice(0, 10)} />
+        </div>
         <label className="grid gap-1 text-sm font-medium">
           Compte
           <select name="purchaseAccountId" defaultValue={values?.purchaseAccountId ?? ""} className="field">

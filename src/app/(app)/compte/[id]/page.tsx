@@ -4,16 +4,16 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import { FREQUENCIES, accountRecap, formatEUR, groupSum, isFrequency, monthlyCents, notEndedOn, todayUTC } from "@/lib/billing";
-import { Loading, RecapLines } from "../../ui";
+import { Loading, RecapLines, PageTransition } from "../../ui";
 
 export default function AccountPage({ params }: PageProps<"/compte/[id]">) {
   return (
-    <>
-      <Link href="/" className="text-sm font-medium text-primary">← Retour</Link>
+    <PageTransition>
+      <Link href="/" transitionTypes={["nav-back"]} className="text-sm font-medium text-primary">← Retour</Link>
       <Suspense fallback={<Loading />}>
         <Detail params={params} />
       </Suspense>
-    </>
+    </PageTransition>
   );
 }
 

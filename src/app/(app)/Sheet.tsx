@@ -66,7 +66,7 @@ export function Sheet({
         }}
         onSubmit={() => ref.current?.close()}
         onClick={(e) => e.target === ref.current && ref.current.close()} // clic sur le fond
-        className="mx-auto mt-auto mb-0 max-h-[90dvh] w-full max-w-2xl rounded-t-3xl bg-surface p-0 text-ink backdrop:bg-black/40"
+        className="sheet mx-auto mt-auto mb-0 max-h-[90dvh] w-full max-w-2xl rounded-t-3xl bg-surface p-0 text-ink"
       >
         <div className="space-y-4 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
           <div className="mx-auto h-1.5 w-10 rounded-full bg-line" aria-hidden />

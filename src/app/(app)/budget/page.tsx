@@ -7,18 +7,18 @@ import {
 } from "@/lib/billing";
 import { createExpense, deleteExpense, setBudget, updateExpense } from "@/app/actions";
 import { ConfirmButton } from "@/app/ConfirmButton";
-import { Loading, PageTitle } from "../ui";
+import { Loading, PageTitle, PageTransition } from "../ui";
 import { Sheet } from "../Sheet";
 import { ExpenseForm, categoryEmoji } from "./ExpenseForm";
 
 export default function BudgetPage({ searchParams }: PageProps<"/budget">) {
   return (
-    <>
+    <PageTransition>
       <PageTitle>Budget du mois</PageTitle>
       <Suspense fallback={<Loading />}>
         <Budget searchParams={searchParams} />
       </Suspense>
-    </>
+    </PageTransition>
   );
 }
 
