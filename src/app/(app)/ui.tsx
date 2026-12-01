@@ -1,5 +1,6 @@
 import { formatEUR, type CardStatus, type accountRecap } from "@/lib/billing";
 import { ThemeToggle } from "./ThemeToggle";
+import { ModulesMenu } from "./ModulesMenu";
 
 export const statusChip: Record<CardStatus, string> = {
   expired: "bg-danger-soft text-danger",
@@ -47,8 +48,9 @@ export function Loading() {
 
 export function PageTitle({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <h1 className="text-2xl font-bold tracking-tight">{children}</h1>
+    <div className="flex items-center gap-2">
+      <ModulesMenu />
+      <h1 className="min-w-0 flex-1 text-2xl font-bold tracking-tight">{children}</h1>
       <ThemeToggle />
     </div>
   );

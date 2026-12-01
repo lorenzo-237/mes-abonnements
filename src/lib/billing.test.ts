@@ -1,7 +1,7 @@
 // Lancer avec : npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nextPayment, monthlyCents, parseAmountToCents, isFrequency, cardStatus, parseExpiry, formatExpiry, parseCardFilter, toggleCardFilter, paymentsBetween, topRanks, accountRecap, groupSum, parseQuantity, isMonth, shiftMonth, monthRange, monthOf, budgetSummary } from "./billing.ts";
+import { nextPayment, monthlyCents, parseAmountToCents, isFrequency, cardStatus, parseExpiry, formatExpiry, parseCardFilter, toggleCardFilter, paymentsBetween, topRanks, accountRecap, groupSum, parseQuantity, isMonth, shiftMonth, monthRange, monthOf, budgetSummary, runsIn, paymentsIn, isEnded, paymentKey } from "./billing.ts";
 
 const d = (s: string) => new Date(s + "T00:00:00Z");
 const iso = (x: Date) => x.toISOString().slice(0, 10);
@@ -129,4 +129,28 @@ test("bilan du budget : hors budget compté, épargne à zéro", () => {
   ]);
   assert.deepEqual(s, { allocatedCents: 50000, spentCents: 40000, offBudgetCents: 30000, savingsCents: 80000, restCents: 10000 });
   assert.equal(budgetSummary(10000, [{ amountCents: 15000, offBudget: true, fromSavings: false }]).restCents, -5000);
+});
+
+test("abonnement dans le temps : mois en cours et prélèvements du mois", () => {
+  const sub = { startDate: d("2026-03-15"), endedAt: null };
+  assert.equal(runsIn(sub, "2026-02"), false); // pas encore commencé
+  assert.equal(runsIn(sub, "2026-03"), true);
+  assert.equal(runsIn(sub, "2030-01"), true);
+  assert.deepEqual(paymentsIn(sub, "MONTHLY", "2026-12").map(iso), ["2026-12-15"]);
+  assert.deepEqual(paymentsIn(sub, "YEARLY", "2026-12"), []); // l'annuel tombe en mars
+  assert.deepEqual(paymentsIn(sub, "YEARLY", "2027-03").map(iso), ["2027-03-15"]);
+  assert.equal(paymentsIn(sub, "WEEKLY", "2026-12").length, 4); // dimanches 6, 13, 20, 27
+
+  const ended = { startDate: d("2026-01-10"), endedAt: d("2026-06-01") };
+  assert.equal(runsIn(ended, "2026-05"), true);
+  assert.equal(runsIn(ended, "2026-06"), false); // fin le 1er : plus rien en juin
+  assert.deepEqual(paymentsIn(ended, "MONTHLY", "2026-05").map(iso), ["2026-05-10"]);
+  assert.equal(isEnded(ended, d("2026-06-01")), true);
+  assert.equal(isEnded(ended, d("2026-05-31")), false);
+  assert.equal(isEnded(sub, d("2099-01-01")), false);
+});
+
+test("clé de filtre : carte ou SEPA du compte", () => {
+  assert.equal(paymentKey({ accountId: 2, cardId: 7 }), 7);
+  assert.equal(paymentKey({ accountId: 2, cardId: null }), -2);
 });

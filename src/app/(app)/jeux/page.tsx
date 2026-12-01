@@ -6,7 +6,7 @@ import { createGame } from "@/app/actions";
 import { Loading, PageTitle } from "../ui";
 import { GameForm } from "./GameForm";
 import { Sheet } from "../Sheet";
-import { FREQUENCIES, formatDate, formatEUR, isFrequency } from "@/lib/billing";
+import { FREQUENCIES, formatDate, formatEUR, isFrequency, notEndedOn, todayUTC } from "@/lib/billing";
 
 export default function GamesPage() {
   return (
@@ -22,7 +22,7 @@ export default function GamesPage() {
 async function Games() {
   const userId = await requireUser();
   const [games, emails, accounts] = await Promise.all([
-    prisma.game.findMany({ where: { userId }, orderBy: { name: "asc" }, include: { email: true, subscriptions: { where: { active: true } } } }),
+    prisma.game.findMany({ where: { userId }, orderBy: { name: "asc" }, include: { email: true, subscriptions: { where: notEndedOn(todayUTC()) } } }),
     prisma.emailAddress.findMany({ where: { userId }, orderBy: { address: "asc" }, select: { id: true, address: true } }),
     prisma.account.findMany({ where: { userId }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
   ]);

@@ -16,13 +16,19 @@ React 19, Prisma 7 + PostgreSQL (adapter `@prisma/adapter-pg`, `DATABASE_URL` da
 
 ## Structure
 
-- `src/app/(app)/` : pages connectées avec barre d'onglets (`TabBar.tsx`) : `/` affichage, `/jeux`, `/config` (réglages,
+- `src/app/(app)/` : pages connectées avec barre d'onglets (`TabBar.tsx` : `/`, `/budget`, `/config`) et menu latéral
+  des modules (☰, `ModulesMenu.tsx`, liste dans `modules.ts` ; premier module : `/jeux`). `/` accepte `?mois=AAAA-MM`. `/config` (réglages,
   sous-onglets via `?onglet=comptes|entrees|crypto|adresses|general`), `/budget?compte=&mois=AAAA-MM`, `/compte/[id]` (détail d'un compte).
   Ajout et modification d'abonnement dans des sheets (`Sheet.tsx`) sur `/` ; jeux : ajout en sheet, modification,
   abonnements (démarrer/arrêter, historique) sur `/jeux/[id]`.
 - `Income` : entrées d'argent mensuelles par compte ; `fromAccountId` = virement interne (retiré du compte source).
   Bilan par compte : `accountRecap()` dans `billing.ts`.
-- Abonnement de jeu = `Subscription` avec `gameId` ; arrêté = `active: false` + `endedAt`. Les arrêtés ne s'affichent que sur la fiche du jeu.
+- Abonnement de jeu = `Subscription` avec `gameId` ; arrêté = `endedAt` renseigné. Les arrêtés ne s'affichent que sur la fiche du jeu.
+- Abonnement : `accountId` toujours renseigné ; `cardId` vide = prélèvement SEPA (champ de formulaire `payment` = "card:ID" | "account:ID").
+  `startDate` = début (premier prélèvement suivi), `endedAt` = fin (plus de prélèvement à partir de cette date, vide = en cours) ;
+  pas de booléen « actif » : `isEnded()`, `runsIn(mois)`, `paymentsIn(mois)`, filtre Prisma `notEndedOn(jour)`.
+  Changement de prix = la ligne se termine et une nouvelle commence (`changePrice`), pour garder l'historique.
+- Carte : `name` unique par compte, `last4` facultatif.
 - Abonnement : `paidVia` (PayPal…) et `store` (Google Play…) à valeur unique ; répartitions avec `groupSum()` (pas de double comptage).
 - Budget : `Budget` (compte + mois "AAAA-MM", unique) et `Expense` ; `budgetSummary()` : hors budget compté, épargne comptée 0.
 - Crypto : `CryptoAccount` / `CryptoHolding` (quantité en texte, valeur en centimes d'USDT), suivi seulement.

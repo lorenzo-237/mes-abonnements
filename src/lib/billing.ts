@@ -72,8 +72,15 @@ export function cardStatus(expMonth: number, expYear: number, today = new Date()
 
 export const formatExpiry = (expMonth: number, expYear: number) => `${String(expMonth).padStart(2, "0")}/${expYear}`;
 
-export const cardLabel = (c: { last4: string; expMonth: number; expYear: number; account: { name: string } }) =>
-  `${c.account.name} •••• ${c.last4} (exp. ${formatExpiry(c.expMonth, c.expYear)})`;
+export const cardLabel = (c: { name: string; last4: string | null; expMonth: number; expYear: number; account: { name: string } }) =>
+  `${c.account.name} · ${c.name}${c.last4 ? ` •••• ${c.last4}` : ""} (exp. ${formatExpiry(c.expMonth, c.expYear)})`;
+
+// Moyen de paiement d'un abonnement : une carte, ou un prélèvement SEPA sur le compte.
+export const paymentLabel = (s: { account: { name: string }; card: { name: string } | null }) =>
+  `${s.account.name} · ${s.card ? s.card.name : "Prélèvement SEPA"}`;
+
+// Clé de filtre d'un moyen de paiement : id de la carte, ou -id du compte pour un prélèvement SEPA.
+export const paymentKey = (s: { accountId: number; cardId: number | null }) => s.cardId ?? -s.accountId;
 
 // "03/2027" (MM/AAAA, comme sur la carte) -> { expMonth: 3, expYear: 2027 }
 export function parseExpiry(input: string): { expMonth: number; expYear: number } | null {
@@ -87,6 +94,30 @@ export const formatEUR = (cents: number) => eur.format(cents / 100);
 
 const dateFmt = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 export const formatDate = (d: Date) => dateFmt.format(d);
+
+// ---------- Abonnements dans le temps ----------
+
+// Terminé à cette date : la date de fin est passée (ou c'est aujourd'hui).
+export const isEnded = (s: { endedAt: Date | null }, day: Date) => s.endedAt !== null && s.endedAt.getTime() <= day.getTime();
+
+// Filtre Prisma « pas encore terminé à cette date ».
+export const notEndedOn = (day: Date) => ({ OR: [{ endedAt: null }, { endedAt: { gt: day } }] });
+
+// En cours pendant le mois : commencé avant sa fin et pas terminé avant son début.
+export function runsIn(s: { startDate: Date; endedAt: Date | null }, m: Month): boolean {
+  const { gte, lt } = monthRange(m);
+  return s.startDate < lt && (s.endedAt === null || s.endedAt > gte);
+}
+
+// Dates des prélèvements tombant dans le mois (entre le début et la fin de l'abonnement).
+export function paymentsIn(s: { startDate: Date; endedAt: Date | null }, f: Frequency, m: Month): Date[] {
+  const { gte, lt } = monthRange(m);
+  const dates: Date[] = [];
+  for (let n = 0, d = s.startDate; d < lt; d = addPeriods(s.startDate, f, ++n)) {
+    if (d >= gte && (s.endedAt === null || d < s.endedAt)) dates.push(d);
+  }
+  return dates;
+}
 
 // ---------- Budget du mois ----------
 
@@ -140,7 +171,8 @@ export function groupSum<T>(list: T[], key: (x: T) => string | null, value: (x: 
   return [...groups.values()].sort((a, b) => b.cents - a.cents);
 }
 
-// Filtre de cartes dans l'URL (?cartes=1,4). Ids inconnus ignorés ; vide = toutes les cartes.
+// Filtre de moyens de paiement dans l'URL (?cartes=1,4,-2 ; -2 = SEPA du compte 2, voir paymentKey).
+// Clés inconnues ignorées ; vide = tout.
 export function parseCardFilter(param: string | string[] | undefined, knownIds: number[]): Set<number> {
   const raw = typeof param === "string" ? param.split(",").map(Number) : [];
   return new Set(raw.filter((id) => knownIds.includes(id)));

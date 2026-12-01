@@ -44,7 +44,10 @@ async function Settings({ searchParams }: Pick<PageProps<"/config">, "searchPara
     prisma.account.findMany({
       where: { userId },
       orderBy: { name: "asc" },
-      include: { cards: { orderBy: [{ expYear: "desc" }, { expMonth: "desc" }], include: { _count: { select: { subscriptions: true } } } } },
+      include: {
+        cards: { orderBy: [{ expYear: "desc" }, { expMonth: "desc" }], include: { _count: { select: { subscriptions: true } } } },
+        _count: { select: { subscriptions: true } },
+      },
     }),
     prisma.emailAddress.findMany({ where: { userId }, orderBy: { address: "asc" }, include: { _count: { select: { subscriptions: true, games: true } } } }),
     prisma.income.findMany({ where: { userId }, orderBy: [{ account: { name: "asc" } }, { amountCents: "desc" }], include: { account: true, fromAccount: true } }),
@@ -161,7 +164,7 @@ async function Settings({ searchParams }: Pick<PageProps<"/config">, "searchPara
         <div key={a.id} className="card space-y-3 p-4">
           <div className="flex items-center justify-between">
             <p className="font-bold">{a.name}</p>
-            {a.cards.length === 0 && (
+            {a.cards.length === 0 && a._count.subscriptions === 0 && (
               <form action={deleteAccount.bind(null, a.id)}>
                 <ConfirmButton message={`Supprimer le compte ${a.name} et ses entrées d'argent ?`} className="text-sm font-medium text-danger">Supprimer</ConfirmButton>
               </form>
@@ -174,7 +177,8 @@ async function Settings({ searchParams }: Pick<PageProps<"/config">, "searchPara
               return (
                 <li key={c.id} className="space-y-2 rounded-xl bg-bg p-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Sheet title={`Modifier la carte •••• ${c.last4}`} triggerLabel={`Modifier la carte ${c.last4}`} triggerClassName="font-mono font-semibold underline decoration-line underline-offset-4" trigger={<>•••• {c.last4}</>}>
+                    <Sheet title={`Modifier « ${c.name} »`} triggerLabel={`Modifier la carte ${c.name}`} triggerClassName="font-semibold underline decoration-line underline-offset-4"
+                      trigger={<>💳 {c.name}{c.last4 && <span className="font-mono font-normal text-muted"> •••• {c.last4}</span>}</>}>
                       <CardForm action={updateCard.bind(null, c.id)} values={c} submitLabel="Enregistrer" />
                     </Sheet>
                     <span className={`chip ${statusChip[c.status]}`}>
@@ -198,7 +202,11 @@ async function Settings({ searchParams }: Pick<PageProps<"/config">, "searchPara
             })}
           </ul>
 
-          <CardForm action={createCard.bind(null, a.id)} submitLabel="+ Carte" />
+          <details>
+            <summary className="cursor-pointer text-sm font-semibold text-primary">+ Ajouter une carte</summary>
+            <div className="mt-3"><CardForm action={createCard.bind(null, a.id)} submitLabel="Ajouter" /></div>
+          </details>
+          <p className="text-xs text-muted">🏦 Un abonnement peut aussi être prélevé directement sur le compte (SEPA), sans carte.</p>
         </div>
       ))}
 

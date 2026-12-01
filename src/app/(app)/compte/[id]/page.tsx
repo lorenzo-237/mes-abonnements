@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/session";
-import { FREQUENCIES, accountRecap, formatEUR, groupSum, isFrequency, monthlyCents } from "@/lib/billing";
+import { FREQUENCIES, accountRecap, formatEUR, groupSum, isFrequency, monthlyCents, notEndedOn, todayUTC } from "@/lib/billing";
 import { Loading, RecapLines } from "../../ui";
 
 export default function AccountPage({ params }: PageProps<"/compte/[id]">) {
@@ -23,7 +23,7 @@ async function Detail({ params }: Pick<PageProps<"/compte/[id]">, "params">) {
   const userId = await requireUser();
   const [account, subs, incomes] = await Promise.all([
     prisma.account.findFirst({ where: { id, userId } }),
-    prisma.subscription.findMany({ where: { userId, active: true, card: { accountId: id } }, include: { card: true, game: { select: { emoji: true } } } }),
+    prisma.subscription.findMany({ where: { userId, accountId: id, ...notEndedOn(todayUTC()) }, include: { card: true, game: { select: { emoji: true } } } }),
     prisma.income.findMany({ where: { userId }, include: { account: true, fromAccount: true } }),
   ]);
   if (!account) notFound();
@@ -62,7 +62,7 @@ async function Detail({ params }: Pick<PageProps<"/compte/[id]">, "params">) {
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{r.game?.emoji} {r.name}</p>
                 <p className="truncate text-xs text-muted">
-                  •••• {r.card.last4}{r.category && ` · ${r.category}`}{r.paidVia && ` · via ${r.paidVia}`}{r.store && ` · ${r.store}`}
+                  {r.card ? `💳 ${r.card.name}` : "🏦 Prélèvement SEPA"}{r.category && ` · ${r.category}`}{r.paidVia && ` · via ${r.paidVia}`}{r.store && ` · ${r.store}`}
                 </p>
               </div>
               <div className="shrink-0 text-right tabular-nums">

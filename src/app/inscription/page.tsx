@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { signup } from "../actions";
-import { button, input } from "../SubscriptionForm";
 import { AuthCard, Erreur } from "../login/AuthCard";
+
+const input = "field";
+const button = "btn";
 
 const MESSAGES = {
   email: "Adresse mail invalide.",

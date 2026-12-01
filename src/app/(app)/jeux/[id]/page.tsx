@@ -3,11 +3,12 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/session";
-import { FREQUENCIES, formatDate, formatEUR, isFrequency, monthlyCents, nextPayment, paymentsBetween, todayUTC } from "@/lib/billing";
+import { FREQUENCIES, formatDate, formatEUR, isFrequency, monthlyCents, nextPayment, paymentsBetween, todayUTC, isEnded, paymentLabel } from "@/lib/billing";
 import { deleteGame, startGameSubscription, stopGameSubscription, updateGame } from "@/app/actions";
 import { ConfirmButton } from "@/app/ConfirmButton";
 import { Loading } from "../../ui";
 import { GameForm } from "../GameForm";
+import { PaymentChips } from "@/app/PaymentChips";
 import { subscriptionFormOptions } from "../../formOptions";
 
 export default function EditGamePage({ params }: PageProps<"/jeux/[id]">) {
@@ -25,10 +26,10 @@ async function Edit({ params }: Pick<PageProps<"/jeux/[id]">, "params">) {
   const id = Number((await params).id);
   if (!Number.isInteger(id)) notFound();
   const userId = await requireUser();
-  const [game, emails, accounts, { usableCards }] = await Promise.all([
+  const [game, emails, accounts, { payments }] = await Promise.all([
     prisma.game.findFirst({
       where: { id, userId },
-      include: { purchaseAccount: true, subscriptions: { orderBy: { startDate: "desc" }, include: { card: { include: { account: true } } } } },
+      include: { purchaseAccount: true, subscriptions: { orderBy: { startDate: "desc" }, include: { card: true, account: true } } },
     }),
     prisma.emailAddress.findMany({ where: { userId }, orderBy: { address: "asc" }, select: { id: true, address: true } }),
     prisma.account.findMany({ where: { userId }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
@@ -45,7 +46,7 @@ async function Edit({ params }: Pick<PageProps<"/jeux/[id]">, "params">) {
       const payments = paymentsBetween(s.startDate, f, end);
       return { ...s, f, payments, paidCents: payments * s.amountCents };
     });
-  const current = history.find((s) => s.active);
+  const current = history.find((s) => !isEnded(s, today));
   const totalCents = (game.purchaseCents ?? 0) + history.reduce((t, s) => t + s.paidCents, 0);
 
   return (
@@ -65,7 +66,7 @@ async function Edit({ params }: Pick<PageProps<"/jeux/[id]">, "params">) {
             </p>
             {current.f !== "MONTHLY" && <p className="text-sm font-semibold text-primary">≈ {formatEUR(monthlyCents(current.amountCents, current.f))} /mois</p>}
             <p className="text-sm text-muted">
-              Prochain paiement le <strong className="text-ink">{formatDate(nextPayment(current.startDate, current.f))}</strong> · {current.card.account.name} •••• {current.card.last4}
+              Prochain paiement le <strong className="text-ink">{formatDate(nextPayment(current.startDate, current.f))}</strong> · {paymentLabel(current)}
             </p>
             <form action={stopGameSubscription.bind(null, current.id)}>
               <ConfirmButton message={`Arrêter l'abonnement de ${game.name} ? Il restera dans l'historique.`} className="btn btn-ghost text-danger">
@@ -74,8 +75,8 @@ async function Edit({ params }: Pick<PageProps<"/jeux/[id]">, "params">) {
             </form>
             <p className="text-xs text-muted">Il apparaît dans le suivi des abonnements : prix, carte et « souhaite résilier » se modifient depuis l&apos;accueil.</p>
           </div>
-        ) : usableCards.length === 0 ? (
-          <p className="text-sm text-muted">Ajoute une carte dans les <Link href="/config" className="font-semibold text-primary">Réglages</Link> pour suivre un abonnement.</p>
+        ) : payments.length === 0 ? (
+          <p className="text-sm text-muted">Crée un compte dans les <Link href="/config" className="font-semibold text-primary">Réglages</Link> pour suivre un abonnement.</p>
         ) : (
           <form action={startGameSubscription.bind(null, id)} className="grid gap-3 sm:grid-cols-2">
             <p className="text-sm text-muted sm:col-span-2">{history.length > 0 ? "Reprendre un abonnement :" : "Pas d'abonnement en cours. En démarrer un :"}</p>
@@ -93,12 +94,7 @@ async function Edit({ params }: Pick<PageProps<"/jeux/[id]">, "params">) {
               Date du premier paiement
               <input type="date" name="startDate" required defaultValue={today.toISOString().slice(0, 10)} className="field" />
             </label>
-            <label className="grid gap-1 text-sm font-medium">
-              Carte débitée
-              <select name="cardId" required className="field">
-                {usableCards.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-              </select>
-            </label>
+            <div className="sm:col-span-2"><PaymentChips options={payments} /></div>
             <button className="btn w-full sm:col-span-2 sm:ml-auto sm:w-auto">{history.length > 0 ? "Reprendre" : "Démarrer"}</button>
           </form>
         )}
@@ -112,7 +108,7 @@ async function Edit({ params }: Pick<PageProps<"/jeux/[id]">, "params">) {
                   <div className="min-w-0">
                     <p className="font-medium">{formatEUR(s.amountCents)} · {FREQUENCIES[s.f].label.toLowerCase()}</p>
                     <p className="text-xs text-muted">
-                      du {formatDate(s.startDate)} {s.active ? "à aujourd'hui (en cours)" : s.endedAt ? `au ${formatDate(s.endedAt)}` : "(arrêté)"} · {s.payments} paiement(s)
+                      du {formatDate(s.startDate)} {!isEnded(s, today) ? "à aujourd'hui (en cours)" : `au ${formatDate(s.endedAt!)}`} · {s.payments} paiement(s)
                     </p>
                   </div>
                   <p className="shrink-0 font-semibold tabular-nums">{formatEUR(s.paidCents)}</p>

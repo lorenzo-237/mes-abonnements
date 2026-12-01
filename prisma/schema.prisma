@@ -31,9 +31,10 @@ model Account {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   cards  Card[]
 
-  incomes        Income[]  @relation("IncomeTo")
-  transfersOut   Income[]  @relation("IncomeFrom")
+  incomes        Income[]       @relation("IncomeTo")
+  transfersOut   Income[]       @relation("IncomeFrom")
   purchasedGames Game[]
+  subscriptions  Subscription[]
   budgets        Budget[]
   expenses       Expense[]
 
@@ -57,12 +58,15 @@ model Income {
 
 model Card {
   id            Int            @id @default(autoincrement())
-  last4         String // 4 derniers chiffres
+  name          String // « Carte perso », unique dans le compte
+  last4         String? // 4 derniers chiffres, facultatifs
   expMonth      Int // 1-12
   expYear       Int // ex. 2027
   accountId     Int
   account       Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
   subscriptions Subscription[]
+
+  @@unique([accountId, name])
 }
 
 // Adresses mail suivies (perso, pro, jeux…), sans lien avec l'email de connexion.
@@ -84,18 +88,19 @@ model Subscription {
   name        String
   amountCents Int // montant en centimes, évite les erreurs d'arrondi
   frequency   String // WEEKLY | MONTHLY | QUARTERLY | SEMIANNUAL | YEARLY (validé dans le code)
-  startDate   DateTime // date d'un prélèvement (sert d'ancre pour calculer les suivants)
+  startDate   DateTime // début : premier prélèvement suivi (sert aussi d'ancre pour calculer les suivants)
   paidVia     String? // intermédiaire de paiement : PayPal, Lydia… (une seule valeur)
   store       String? // plateforme où l'abonnement est souscrit : Google Play, App Store, Steam…
   category    String?
   notes       String?
-  active      Boolean       @default(true)
-  endedAt     DateTime? // date d'arrêt (historique des abonnements de jeux)
+  endedAt     DateTime? // fin : plus aucun prélèvement à partir de cette date (vide = en cours)
   wantCancel  Boolean       @default(false) // « souhaite résilier » : affiché en haut de l'accueil
   gameId      Int?
   game        Game?         @relation(fields: [gameId], references: [id], onDelete: SetNull)
-  cardId      Int
-  card        Card          @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  accountId   Int // compte débité (toujours renseigné, même via une carte)
+  account     Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  cardId      Int? // vide = prélèvement SEPA directement sur le compte
+  card        Card?         @relation(fields: [cardId], references: [id], onDelete: Cascade)
   emailId     Int?
   email       EmailAddress? @relation(fields: [emailId], references: [id], onDelete: SetNull)
   userId      Int

@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { login } from "../actions";
-import { button, input } from "../SubscriptionForm";
 import { AuthCard, Erreur } from "./AuthCard";
+
+const input = "field";
+const button = "btn";
 
 export default function LoginPage({ searchParams }: PageProps<"/login">) {
   return (

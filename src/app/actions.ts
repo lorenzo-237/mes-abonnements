@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { AUTH_COOKIE, SESSION_DAYS, createSession, hashPassword, isEmail, normalizeEmail, verifyPassword } from "@/lib/auth";
 import { requireUser } from "@/lib/session";
-import { isFrequency, isMonth, parseAmountToCents, parseExpiry, parseQuantity, todayUTC } from "@/lib/billing";
+import { isFrequency, isMonth, notEndedOn, parseAmountToCents, parseExpiry, parseQuantity, todayUTC } from "@/lib/billing";
 
 const refresh = () => revalidatePath("/", "layout");
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
@@ -75,39 +75,56 @@ async function ownedAccountId(formData: FormData, key: string, userId: number): 
   return account.id;
 }
 
-async function assertOwnedCard(cardId: number, userId: number) {
-  if (!Number.isInteger(cardId) || !(await prisma.card.findFirst({ where: { id: cardId, account: { userId } } }))) {
-    throw new Error("Carte inconnue.");
-  }
+async function ownedCard(cardId: number, userId: number) {
+  const card = Number.isInteger(cardId) ? await prisma.card.findFirst({ where: { id: cardId, account: { userId } } }) : null;
+  if (!card) throw new Error("Carte inconnue.");
+  return card;
 }
+
+// Moyen de paiement (champ `payment`) : "card:12" = une carte, "account:3" = prélèvement SEPA sur le compte.
+async function readPayment(formData: FormData, userId: number): Promise<{ accountId: number; cardId: number | null }> {
+  const [kind, raw] = text(formData, "payment").split(":");
+  if (kind === "card") {
+    const card = await ownedCard(Number(raw), userId);
+    return { accountId: card.accountId, cardId: card.id };
+  }
+  const account = kind === "account" ? await prisma.account.findFirst({ where: { id: Number(raw), userId } }) : null;
+  if (!account) throw new Error("Choisis une carte ou un compte.");
+  return { accountId: account.id, cardId: null };
+}
+
+const readDate = (formData: FormData, key: string) => {
+  const raw = text(formData, key);
+  return raw ? new Date(raw + "T00:00:00Z") : null;
+};
 
 // ---------- Abonnements ----------
 
-// Montant, fréquence, date et carte : communs aux abonnements et aux abonnements de jeux.
+// Montant, fréquence, début et moyen de paiement : communs aux abonnements et aux abonnements de jeux.
 async function readSchedule(formData: FormData, userId: number) {
   const amountCents = parseAmountToCents(text(formData, "amount"));
   const frequency = text(formData, "frequency");
-  const startDate = new Date(text(formData, "startDate") + "T00:00:00Z");
-  const cardId = Number(formData.get("cardId"));
-  if (amountCents === null || !isFrequency(frequency) || isNaN(startDate.getTime())) {
-    throw new Error("Formulaire invalide : vérifie le montant, la fréquence et la date.");
+  const startDate = readDate(formData, "startDate");
+  if (amountCents === null || !isFrequency(frequency) || !startDate || isNaN(startDate.getTime())) {
+    throw new Error("Formulaire invalide : vérifie le montant, la fréquence et la date de début.");
   }
-  await assertOwnedCard(cardId, userId);
-  return { amountCents, frequency, startDate, cardId };
+  return { amountCents, frequency, startDate, ...(await readPayment(formData, userId)) };
 }
 
 async function readSubscription(formData: FormData, userId: number) {
   const name = text(formData, "name");
   if (!name) throw new Error("Le nom est obligatoire.");
-  const active = formData.get("active") === "on"; // la case est cochée par défaut dans le formulaire
+  const schedule = await readSchedule(formData, userId);
+  const endedAt = readDate(formData, "endDate");
+  if (endedAt && (isNaN(endedAt.getTime()) || endedAt <= schedule.startDate)) throw new Error("La date de fin doit être après le début.");
   return {
     name,
-    ...(await readSchedule(formData, userId)),
+    ...schedule,
+    endedAt,
     emailId: await ownedEmailId(formData, userId),
     paidVia: text(formData, "paidVia").slice(0, 40) || null,
     store: text(formData, "store").slice(0, 40) || null,
-    active,
-    wantCancel: active && formData.get("wantCancel") === "on",
+    wantCancel: !endedAt && formData.get("wantCancel") === "on",
     category: text(formData, "category") || null,
     notes: text(formData, "notes") || null,
   };
@@ -115,24 +132,37 @@ async function readSubscription(formData: FormData, userId: number) {
 
 export async function createSubscription(formData: FormData) {
   const userId = await requireUser();
-  const data = await readSubscription(formData, userId);
-  await prisma.subscription.create({ data: { ...data, endedAt: data.active ? null : todayUTC(), userId } });
+  await prisma.subscription.create({ data: { ...(await readSubscription(formData, userId)), userId } });
   refresh();
 }
 
 export async function updateSubscription(id: number, formData: FormData) {
   const userId = await requireUser();
-  const data = await readSubscription(formData, userId);
-  // Réactivé : plus de date d'arrêt. Désactivé : date d'arrêt = aujourd'hui, sauf s'il en avait déjà une.
-  await prisma.subscription.updateMany({ where: { id, userId }, data: data.active ? { ...data, endedAt: null } : data });
-  if (!data.active) await prisma.subscription.updateMany({ where: { id, userId, endedAt: null }, data: { endedAt: todayUTC() } });
+  await prisma.subscription.updateMany({ where: { id, userId }, data: await readSubscription(formData, userId) });
   refresh();
 }
 
-// Résiliation faite : l'abonnement passe inactif (gardé en historique).
+// Résiliation faite : l'abonnement se termine aujourd'hui (gardé en historique).
 export async function markCancelled(id: number) {
   const userId = await requireUser();
-  await prisma.subscription.updateMany({ where: { id, userId }, data: { active: false, wantCancel: false, endedAt: todayUTC() } });
+  await prisma.subscription.updateMany({ where: { id, userId }, data: { wantCancel: false, endedAt: todayUTC() } });
+  refresh();
+}
+
+// Nouveau prix à partir d'une date : l'ancien tarif se termine ce jour-là et un nouveau commence,
+// pour que les mois passés gardent leur vrai prix.
+export async function changePrice(id: number, formData: FormData) {
+  const userId = await requireUser();
+  const sub = await prisma.subscription.findFirst({ where: { id, userId } });
+  const amountCents = parseAmountToCents(text(formData, "amount"));
+  const from = readDate(formData, "from");
+  if (!sub || amountCents === null || !from || isNaN(from.getTime())) throw new Error("Nouveau prix invalide : vérifie le montant et la date.");
+  if (from <= sub.startDate || (sub.endedAt && from >= sub.endedAt)) throw new Error("La date doit tomber pendant l'abonnement.");
+  const copy = { ...sub, id: undefined, createdAt: undefined }; // nouvelle ligne, mêmes réglages
+  await prisma.$transaction([
+    prisma.subscription.updateMany({ where: { id, userId }, data: { endedAt: from, wantCancel: false } }),
+    prisma.subscription.create({ data: { ...copy, amountCents, startDate: from } }),
+  ]);
   refresh();
 }
 
@@ -154,29 +184,38 @@ export async function createAccount(formData: FormData) {
 
 export async function deleteAccount(id: number) {
   const userId = await requireUser();
-  // Refusé s'il reste des cartes (pour ne rien perdre).
-  await prisma.account.deleteMany({ where: { id, userId, cards: { none: {} } } });
+  // Refusé s'il reste des cartes ou des abonnements (pour ne rien perdre).
+  await prisma.account.deleteMany({ where: { id, userId, cards: { none: {} }, subscriptions: { none: {} } } });
   refresh();
 }
 
 function readCard(formData: FormData) {
-  const last4 = text(formData, "last4");
+  const name = text(formData, "name").slice(0, 40);
+  const last4 = text(formData, "last4") || null;
   const exp = parseExpiry(text(formData, "expiry"));
-  if (!/^\d{4}$/.test(last4) || !exp) throw new Error("Carte invalide : 4 chiffres et une expiration MM/AAAA.");
-  return { last4, ...exp };
+  if (!name || (last4 && !/^\d{4}$/.test(last4)) || !exp) throw new Error("Carte invalide : un nom, une expiration MM/AAAA, et 4 chiffres si tu les mets.");
+  return { name, last4, ...exp };
+}
+
+async function assertCardNameFree(accountId: number, name: string, exceptId?: number) {
+  if (await prisma.card.findFirst({ where: { accountId, name, NOT: { id: exceptId } } })) throw new Error(`Une carte « ${name} » existe déjà sur ce compte.`);
 }
 
 export async function updateCard(id: number, formData: FormData) {
   const userId = await requireUser();
-  await prisma.card.updateMany({ where: { id, account: { userId } }, data: readCard(formData) });
+  const data = readCard(formData);
+  const card = await ownedCard(id, userId);
+  await assertCardNameFree(card.accountId, data.name, id);
+  await prisma.card.update({ where: { id: card.id }, data });
   refresh();
 }
 
 export async function createCard(accountId: number, formData: FormData) {
   const userId = await requireUser();
-  const { last4, ...exp } = readCard(formData);
+  const data = readCard(formData);
   if (!(await prisma.account.findFirst({ where: { id: accountId, userId } }))) throw new Error("Compte inconnu.");
-  await prisma.card.create({ data: { last4, ...exp, accountId } });
+  await assertCardNameFree(accountId, data.name);
+  await prisma.card.create({ data: { ...data, accountId } });
   refresh();
 }
 
@@ -191,8 +230,8 @@ export async function moveCardSubscriptions(fromCardId: number, formData: FormDa
   const userId = await requireUser();
   const toCardId = Number(formData.get("toCardId"));
   if (toCardId === fromCardId) return;
-  await assertOwnedCard(toCardId, userId);
-  await prisma.subscription.updateMany({ where: { cardId: fromCardId, userId }, data: { cardId: toCardId } });
+  const to = await ownedCard(toCardId, userId);
+  await prisma.subscription.updateMany({ where: { cardId: fromCardId, userId }, data: { cardId: to.id, accountId: to.accountId } });
   refresh();
 }
 
@@ -408,7 +447,7 @@ export async function updateGame(id: number, formData: FormData) {
 // (Re)démarre un abonnement pour un jeu : nouvelle ligne d'abonnement, l'ancienne reste dans l'historique.
 export async function startGameSubscription(gameId: number, formData: FormData) {
   const userId = await requireUser();
-  const game = await prisma.game.findFirst({ where: { id: gameId, userId }, include: { subscriptions: { where: { active: true } } } });
+  const game = await prisma.game.findFirst({ where: { id: gameId, userId }, include: { subscriptions: { where: notEndedOn(todayUTC()) } } });
   if (!game) throw new Error("Jeu inconnu.");
   if (game.subscriptions.length > 0) throw new Error("Ce jeu a déjà un abonnement en cours.");
   await prisma.subscription.create({ data: { name: game.name, ...(await readSchedule(formData, userId)), category: "Jeux", gameId, userId } });
@@ -417,7 +456,7 @@ export async function startGameSubscription(gameId: number, formData: FormData) 
 
 export async function stopGameSubscription(id: number) {
   const userId = await requireUser();
-  await prisma.subscription.updateMany({ where: { id, userId, active: true }, data: { active: false, wantCancel: false, endedAt: todayUTC() } });
+  await prisma.subscription.updateMany({ where: { id, userId, ...notEndedOn(todayUTC()) }, data: { wantCancel: false, endedAt: todayUTC() } });
   refresh();
 }
 

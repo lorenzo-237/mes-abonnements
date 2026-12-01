@@ -66,6 +66,11 @@ Sauvegarde : `pg_dump -Fc abonnements > abonnements-$(date +%F).dump` en cron ; 
 - **Entrées d'argent** (Réglages › Entrées) : ce qui arrive chaque mois sur un compte. Entrée extérieure (salaire,
   remboursement) = ajout seul ; virement depuis un autre de mes comptes = ajouté ici et retiré de l'autre.
   L'accueil affiche par compte : entrées − abonnements − virements sortants = reste (vert / rouge, avec le montant à virer).
+- **Accueil par mois** (‹ mois ›) : abonnements en cours ce mois-là, prélèvements qui y tombent, totaux et bilan par compte ;
+  marche pour les mois passés comme à venir. Chaque abonnement a un **début** (premier prélèvement suivi) et une **fin**
+  facultative ; « Le prix change ? » garde l'ancien prix pour les mois passés.
+- **Moyen de paiement** : une carte (nom libre, 4 chiffres facultatifs) ou un prélèvement SEPA directement sur le compte.
+- **Modules** (menu ☰ en haut à gauche) : Jeux vidéo pour commencer.
 - **Payé via / Plateforme** : deux champs à valeur unique par abonnement (ex. via PayPal, sur Google Play) ;
   chaque répartition tombe juste, sans double comptage. Détail par catégorie, moyen de paiement et plateforme
   en touchant un compte sur l'accueil (`/compte/[id]`).
