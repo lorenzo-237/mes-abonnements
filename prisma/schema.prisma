@@ -13,6 +13,7 @@ model User {
   passwordHash  String // scrypt "sel:hash" en hex
   soonDays      Int             @default(90) // alerte « expire bientôt » : jours avant la fin de validité d'une carte
   createdAt     DateTime        @default(now())
+  demoUntil     DateTime? // compte de démo : supprimé (avec toutes ses données) après cette date ; vide = vrai compte
   accounts      Account[]
   subscriptions Subscription[]
   emails        EmailAddress[]

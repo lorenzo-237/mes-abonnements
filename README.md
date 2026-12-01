@@ -70,6 +70,9 @@ Sauvegarde : `pg_dump -Fc abonnements > abonnements-$(date +%F).dump` en cron ; 
   marche pour les mois passés comme à venir. Chaque abonnement a un **début** (premier prélèvement suivi) et une **fin**
   facultative ; « Le prix change ? » garde l'ancien prix pour les mois passés.
 - **Moyen de paiement** : une carte (nom libre, 4 chiffres facultatifs) ou un prélèvement SEPA directement sur le compte.
+- **Démo** : « Essayer la démo » sur la page de connexion crée un compte temporaire rempli de données fictives
+  (`src/lib/demo.ts`), supprimé avec ses données après 24 h (purge à chaque connexion ou démo). Limites : 10 démos
+  par IP et par heure, 300 démos actives au plus.
 - **Modules** (menu ☰ en haut à gauche) : Jeux vidéo pour commencer.
 - **Payé via / Plateforme** : deux champs à valeur unique par abonnement (ex. via PayPal, sur Google Play) ;
   chaque répartition tombe juste, sans double comptage. Détail par catégorie, moyen de paiement et plateforme

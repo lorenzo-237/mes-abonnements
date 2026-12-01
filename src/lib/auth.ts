@@ -13,8 +13,8 @@ const safeEqual = (a: string, b: string) => a.length === b.length && timingSafeE
 
 // Cookie de session : "userId.expiration.signature". Sans table de sessions : la déconnexion efface le cookie.
 // ponytail: une session volée reste valide jusqu'à expiration ; passer à une table Session si besoin de révoquer.
-export function createSession(userId: number, now = Date.now()): string {
-  const payload = `${userId}.${now + SESSION_DAYS * 86_400_000}`;
+export function createSession(userId: number, now = Date.now(), days = SESSION_DAYS): string {
+  const payload = `${userId}.${now + days * 86_400_000}`;
   return `${payload}.${sign(payload)}`;
 }
 

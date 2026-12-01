@@ -32,6 +32,9 @@ React 19, Prisma 7 + PostgreSQL (adapter `@prisma/adapter-pg`, `DATABASE_URL` da
 - Abonnement : `paidVia` (PayPal…) et `store` (Google Play…) à valeur unique ; répartitions avec `groupSum()` (pas de double comptage).
 - Budget : `Budget` (compte + mois "AAAA-MM", unique) et `Expense` ; `budgetSummary()` : hors budget compté, épargne comptée 0.
 - Crypto : `CryptoAccount` / `CryptoHolding` (quantité en texte, valeur en centimes d'USDT), suivi seulement.
+- Démo : `User.demoUntil` renseigné = compte de démo (mot de passe « ! », jamais valide), créé par `startDemo` avec
+  `seedDemo()` (`src/lib/demo.ts`, testé), purgé après expiration ; bandeau `DemoBanner` dans le layout.
+  Toute nouvelle fonctionnalité gagne à avoir ses données fictives dans `seedDemo()`.
 - Suppressions : `ConfirmButton` (`src/app/ConfirmButton.tsx`) demande confirmation.
 - `src/app/login`, `src/app/inscription` : hors du groupe, sans onglets.
 - `src/app/actions.ts` : toutes les server actions. `src/lib/billing.ts` : calculs et parseurs (testés).

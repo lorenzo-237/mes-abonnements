@@ -1,11 +1,17 @@
-export function AuthCard({ action, title, children }: { action: (formData: FormData) => Promise<void>; title: string; children: React.ReactNode }) {
+export function AuthCard({ action, title, children, footer }: {
+  action: (formData: FormData) => Promise<void>;
+  title: string;
+  children: React.ReactNode;
+  footer?: React.ReactNode; // sous la carte, hors du formulaire
+}) {
   return (
-    <main className="flex flex-1 items-center justify-center p-4">
+    <main className="flex flex-1 flex-col items-center justify-center gap-4 p-4">
       <form action={action} className="card grid w-full max-w-xs gap-4 p-6">
         <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-primary text-xl font-bold text-on-primary" aria-hidden>€</span>
         <h1 className="text-center text-xl font-bold">{title}</h1>
         {children}
       </form>
+      {footer}
     </main>
   );
 }

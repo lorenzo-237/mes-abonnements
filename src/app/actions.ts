@@ -1,22 +1,24 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { randomUUID } from "node:crypto";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { AUTH_COOKIE, SESSION_DAYS, createSession, hashPassword, isEmail, normalizeEmail, verifyPassword } from "@/lib/auth";
 import { requireUser } from "@/lib/session";
+import { DEMO_HOURS, seedDemo } from "@/lib/demo";
 import { isFrequency, isMonth, notEndedOn, parseAmountToCents, parseExpiry, parseQuantity, todayUTC } from "@/lib/billing";
 
 const refresh = () => revalidatePath("/", "layout");
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
 
-async function startSession(userId: number) {
-  (await cookies()).set(AUTH_COOKIE, createSession(userId), {
+async function startSession(userId: number, days = SESSION_DAYS) {
+  (await cookies()).set(AUTH_COOKIE, createSession(userId, Date.now(), days), {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
-    maxAge: 60 * 60 * 24 * SESSION_DAYS,
+    maxAge: 60 * 60 * 24 * days,
     path: "/",
   });
 }
@@ -35,7 +37,45 @@ export async function signup(formData: FormData) {
   redirect("/");
 }
 
+// ---------- Espace de démo ----------
+
+// shortcut: limite par IP en mémoire (perdue au redémarrage, une seule instance pm2) ; passer en base si plusieurs instances.
+const demoStarts = new Map<string, number[]>();
+const DEMO_PER_IP_PER_HOUR = 10;
+const DEMO_MAX_ACTIVE = 300;
+
+// Supprime les démos expirées (et, par cascade, toutes leurs données).
+const purgeDemos = () => prisma.user.deleteMany({ where: { demoUntil: { lt: new Date() } } });
+
+export async function startDemo() {
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
+  const now = Date.now();
+  const recent = (demoStarts.get(ip) ?? []).filter((t) => now - t < 3_600_000);
+  if (recent.length >= DEMO_PER_IP_PER_HOUR) redirect("/login?erreur=demo");
+  await purgeDemos();
+  if ((await prisma.user.count({ where: { demoUntil: { not: null } } })) >= DEMO_MAX_ACTIVE) redirect("/login?erreur=demo");
+  demoStarts.set(ip, [...recent, now]);
+
+  const userId = await prisma.$transaction(async (tx) => {
+    // Mot de passe « ! » : aucun mot de passe ne correspond, on n'entre que par le cookie de démo.
+    const user = await tx.user.create({ data: { email: `demo-${randomUUID()}@demo.invalid`, passwordHash: "!", demoUntil: new Date(now + DEMO_HOURS * 3_600_000) } });
+    await seedDemo(tx, user.id, todayUTC());
+    return user.id;
+  });
+  await startSession(userId, DEMO_HOURS / 24); // la session expire avec la démo
+  redirect("/");
+}
+
+// Quitter la démo pour créer un vrai compte : l'espace de démo est supprimé tout de suite.
+export async function leaveDemo() {
+  const userId = await requireUser();
+  await prisma.user.deleteMany({ where: { id: userId, demoUntil: { not: null } } });
+  (await cookies()).delete(AUTH_COOKIE);
+  redirect("/inscription");
+}
+
 export async function login(formData: FormData) {
+  await purgeDemos();
   const user = await prisma.user.findUnique({ where: { email: normalizeEmail(text(formData, "email")) } });
   if (!user || !verifyPassword(String(formData.get("password") ?? ""), user.passwordHash)) redirect("/login?erreur=1");
   await startSession(user.id);

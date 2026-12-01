@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start -p 4067",
     "lint": "eslint",
-    "test": "node --test src/lib/billing.test.ts src/lib/auth.test.ts",
+    "test": "node --test src/lib/billing.test.ts src/lib/auth.test.ts src/lib/demo.test.ts",
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate deploy"
   },
