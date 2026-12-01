@@ -17,6 +17,7 @@ model User {
   subscriptions Subscription[]
   emails        EmailAddress[]
   games         Game[]
+  incomes       Income[]
 }
 
 // Comptes bancaires (CIC, Sumeria…)
@@ -27,7 +28,26 @@ model Account {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   cards  Card[]
 
+  incomes        Income[] @relation("IncomeTo")
+  transfersOut   Income[] @relation("IncomeFrom")
+  purchasedGames Game[]
+
   @@unique([userId, name])
+}
+
+// Argent qui entre chaque mois sur un compte. Avec fromAccountId : virement depuis un autre de mes comptes,
+// donc retiré de ce compte-là. Sans : entrée extérieure (salaire, remboursement…), qui ne retire rien.
+model Income {
+  id            Int      @id @default(autoincrement())
+  label         String // source : « Salaire », « Virement de X »…
+  category      String? // libre : Loyer…
+  amountCents   Int // par mois
+  accountId     Int
+  account       Account  @relation("IncomeTo", fields: [accountId], references: [id], onDelete: Cascade)
+  fromAccountId Int?
+  fromAccount   Account? @relation("IncomeFrom", fields: [fromAccountId], references: [id], onDelete: Cascade)
+  userId        Int
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Card {
@@ -56,12 +76,16 @@ model Subscription {
   id          Int           @id @default(autoincrement())
   name        String
   amountCents Int // montant en centimes, évite les erreurs d'arrondi
-  frequency   String // WEEKLY | MONTHLY | QUARTERLY | YEARLY (validé dans le code)
+  frequency   String // WEEKLY | MONTHLY | QUARTERLY | SEMIANNUAL | YEARLY (validé dans le code)
   startDate   DateTime // date d'un prélèvement (sert d'ancre pour calculer les suivants)
   tags        String? // tags libres séparés par des virgules (PayPal, Lydia…)
   category    String?
   notes       String?
   active      Boolean       @default(true)
+  endedAt     DateTime? // date d'arrêt (historique des abonnements de jeux)
+  wantCancel  Boolean       @default(false) // « souhaite résilier » : affiché en haut de l'accueil
+  gameId      Int?
+  game        Game?         @relation(fields: [gameId], references: [id], onDelete: SetNull)
   cardId      Int
   card        Card          @relation(fields: [cardId], references: [id], onDelete: Cascade)
   emailId     Int?
@@ -72,12 +96,18 @@ model Subscription {
 }
 
 model Game {
-  id      Int           @id @default(autoincrement())
-  name    String
-  emoji   String        @default("🎮")
-  notes   String?
-  emailId Int?
-  email   EmailAddress? @relation(fields: [emailId], references: [id], onDelete: SetNull)
-  userId  Int
-  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                Int            @id @default(autoincrement())
+  name              String
+  emoji             String         @default("🎮")
+  notes             String?
+  emailId           Int?
+  email             EmailAddress?  @relation(fields: [emailId], references: [id], onDelete: SetNull)
+  // Achat unique (facultatif)
+  purchaseCents     Int?
+  purchaseDate      DateTime?
+  purchaseAccountId Int?
+  purchaseAccount   Account?       @relation(fields: [purchaseAccountId], references: [id], onDelete: SetNull)
+  subscriptions     Subscription[] // abonnements successifs (arrêtés ou en cours)
+  userId            Int
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

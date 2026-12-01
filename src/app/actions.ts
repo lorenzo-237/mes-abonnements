@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { AUTH_COOKIE, SESSION_DAYS, createSession, hashPassword, isEmail, normalizeEmail, verifyPassword } from "@/lib/auth";
 import { requireUser } from "@/lib/session";
-import { isFrequency, parseAmountToCents, parseExpiry, parseTags } from "@/lib/billing";
+import { isFrequency, parseAmountToCents, parseExpiry, parseTags, todayUTC } from "@/lib/billing";
 
 const refresh = () => revalidatePath("/", "layout");
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
@@ -66,6 +66,15 @@ async function ownedEmailId(formData: FormData, userId: number): Promise<number 
   return email.id;
 }
 
+// Compte optionnel d'un formulaire (champ `key`) ; refuse un id qui n'appartient pas à l'utilisateur.
+async function ownedAccountId(formData: FormData, key: string, userId: number): Promise<number | null> {
+  const raw = text(formData, key);
+  if (!raw) return null;
+  const account = await prisma.account.findFirst({ where: { id: Number(raw), userId } });
+  if (!account) throw new Error("Compte inconnu.");
+  return account.id;
+}
+
 async function assertOwnedCard(cardId: number, userId: number) {
   if (!Number.isInteger(cardId) || !(await prisma.card.findFirst({ where: { id: cardId, account: { userId } } }))) {
     throw new Error("Carte inconnue.");
@@ -74,25 +83,30 @@ async function assertOwnedCard(cardId: number, userId: number) {
 
 // ---------- Abonnements ----------
 
-async function readSubscription(formData: FormData, userId: number) {
-  const name = text(formData, "name");
+// Montant, fréquence, date et carte : communs aux abonnements et aux abonnements de jeux.
+async function readSchedule(formData: FormData, userId: number) {
   const amountCents = parseAmountToCents(text(formData, "amount"));
   const frequency = text(formData, "frequency");
   const startDate = new Date(text(formData, "startDate") + "T00:00:00Z");
   const cardId = Number(formData.get("cardId"));
-  if (!name || amountCents === null || !isFrequency(frequency) || isNaN(startDate.getTime())) {
-    throw new Error("Formulaire invalide : vérifie le nom, le montant, la fréquence et la date.");
+  if (amountCents === null || !isFrequency(frequency) || isNaN(startDate.getTime())) {
+    throw new Error("Formulaire invalide : vérifie le montant, la fréquence et la date.");
   }
   await assertOwnedCard(cardId, userId);
+  return { amountCents, frequency, startDate, cardId };
+}
+
+async function readSubscription(formData: FormData, userId: number) {
+  const name = text(formData, "name");
+  if (!name) throw new Error("Le nom est obligatoire.");
+  const active = formData.get("active") === "on"; // la case est cochée par défaut dans le formulaire
   return {
     name,
-    amountCents,
-    frequency,
-    startDate,
-    cardId,
+    ...(await readSchedule(formData, userId)),
     emailId: await ownedEmailId(formData, userId),
     tags: parseTags(text(formData, "tags")).join(",") || null,
-    active: formData.get("active") === "on", // la case est cochée par défaut dans le formulaire
+    active,
+    wantCancel: active && formData.get("wantCancel") === "on",
     category: text(formData, "category") || null,
     notes: text(formData, "notes") || null,
   };
@@ -100,13 +114,24 @@ async function readSubscription(formData: FormData, userId: number) {
 
 export async function createSubscription(formData: FormData) {
   const userId = await requireUser();
-  await prisma.subscription.create({ data: { ...(await readSubscription(formData, userId)), userId } });
+  const data = await readSubscription(formData, userId);
+  await prisma.subscription.create({ data: { ...data, endedAt: data.active ? null : todayUTC(), userId } });
   refresh();
 }
 
 export async function updateSubscription(id: number, formData: FormData) {
   const userId = await requireUser();
-  await prisma.subscription.updateMany({ where: { id, userId }, data: await readSubscription(formData, userId) });
+  const data = await readSubscription(formData, userId);
+  // Réactivé : plus de date d'arrêt. Désactivé : date d'arrêt = aujourd'hui, sauf s'il en avait déjà une.
+  await prisma.subscription.updateMany({ where: { id, userId }, data: data.active ? { ...data, endedAt: null } : data });
+  if (!data.active) await prisma.subscription.updateMany({ where: { id, userId, endedAt: null }, data: { endedAt: todayUTC() } });
+  refresh();
+}
+
+// Résiliation faite : l'abonnement passe inactif (gardé en historique).
+export async function markCancelled(id: number) {
+  const userId = await requireUser();
+  await prisma.subscription.updateMany({ where: { id, userId }, data: { active: false, wantCancel: false, endedAt: todayUTC() } });
   refresh();
 }
 
@@ -159,6 +184,37 @@ export async function moveCardSubscriptions(fromCardId: number, formData: FormDa
   refresh();
 }
 
+// ---------- Entrées d'argent ----------
+
+async function readIncome(formData: FormData, userId: number) {
+  const label = text(formData, "label");
+  const amountCents = parseAmountToCents(text(formData, "amount"));
+  if (!label || amountCents === null) throw new Error("Entrée invalide : vérifie la source et le montant.");
+  const accountId = await ownedAccountId(formData, "accountId", userId);
+  if (accountId === null) throw new Error("Compte inconnu.");
+  const fromAccountId = await ownedAccountId(formData, "fromAccountId", userId);
+  if (fromAccountId === accountId) throw new Error("Un virement doit venir d'un autre compte.");
+  return { label, amountCents, accountId, fromAccountId, category: text(formData, "category") || null };
+}
+
+export async function createIncome(formData: FormData) {
+  const userId = await requireUser();
+  await prisma.income.create({ data: { ...(await readIncome(formData, userId)), userId } });
+  refresh();
+}
+
+export async function updateIncome(id: number, formData: FormData) {
+  const userId = await requireUser();
+  await prisma.income.updateMany({ where: { id, userId }, data: await readIncome(formData, userId) });
+  refresh();
+}
+
+export async function deleteIncome(id: number) {
+  const userId = await requireUser();
+  await prisma.income.deleteMany({ where: { id, userId } });
+  refresh();
+}
+
 // ---------- Adresses mail suivies ----------
 
 export async function createEmail(formData: FormData) {
@@ -181,8 +237,17 @@ export async function deleteEmail(id: number) {
 async function readGame(formData: FormData, userId: number) {
   const name = text(formData, "name");
   if (!name) throw new Error("Le nom du jeu est obligatoire.");
+  const purchase = text(formData, "purchaseAmount");
+  const purchaseCents = purchase ? parseAmountToCents(purchase) : null;
+  if (purchase && purchaseCents === null) throw new Error("Prix d'achat invalide.");
+  const date = text(formData, "purchaseDate");
+  const purchaseDate = date ? new Date(date + "T00:00:00Z") : null;
+  if (purchaseDate && isNaN(purchaseDate.getTime())) throw new Error("Date d'achat invalide.");
   return {
     name,
+    purchaseCents,
+    purchaseDate,
+    purchaseAccountId: await ownedAccountId(formData, "purchaseAccountId", userId),
     emoji: [...text(formData, "emoji")].slice(0, 8).join("") || "🎮",
     notes: text(formData, "notes") || null,
     emailId: await ownedEmailId(formData, userId),
@@ -202,6 +267,23 @@ export async function updateGame(id: number, formData: FormData) {
   redirect("/jeux");
 }
 
+// (Re)démarre un abonnement pour un jeu : nouvelle ligne d'abonnement, l'ancienne reste dans l'historique.
+export async function startGameSubscription(gameId: number, formData: FormData) {
+  const userId = await requireUser();
+  const game = await prisma.game.findFirst({ where: { id: gameId, userId }, include: { subscriptions: { where: { active: true } } } });
+  if (!game) throw new Error("Jeu inconnu.");
+  if (game.subscriptions.length > 0) throw new Error("Ce jeu a déjà un abonnement en cours.");
+  await prisma.subscription.create({ data: { name: game.name, ...(await readSchedule(formData, userId)), category: "Jeux", gameId, userId } });
+  refresh();
+}
+
+export async function stopGameSubscription(id: number) {
+  const userId = await requireUser();
+  await prisma.subscription.updateMany({ where: { id, userId, active: true }, data: { active: false, wantCancel: false, endedAt: todayUTC() } });
+  refresh();
+}
+
+// Les abonnements du jeu sont gardés (sans lien au jeu) : ils restent visibles dans le suivi.
 export async function deleteGame(id: number) {
   const userId = await requireUser();
   await prisma.game.deleteMany({ where: { id, userId } });

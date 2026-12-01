@@ -16,8 +16,14 @@ React 19, Prisma 7 + PostgreSQL (adapter `@prisma/adapter-pg`, `DATABASE_URL` da
 
 ## Structure
 
-- `src/app/(app)/` : pages connectées avec barre d'onglets (`TabBar.tsx`) : `/` affichage, `/jeux`, `/config` (réglages).
-  Ajout et modification d'abonnement dans des sheets (`Sheet.tsx`) sur `/` ; jeux : ajout en sheet, modification sur `/jeux/[id]`.
+- `src/app/(app)/` : pages connectées avec barre d'onglets (`TabBar.tsx`) : `/` affichage, `/jeux`, `/config` (réglages,
+  sous-onglets via `?onglet=comptes|entrees|adresses|general`).
+  Ajout et modification d'abonnement dans des sheets (`Sheet.tsx`) sur `/` ; jeux : ajout en sheet, modification,
+  abonnements (démarrer/arrêter, historique) sur `/jeux/[id]`.
+- `Income` : entrées d'argent mensuelles par compte ; `fromAccountId` = virement interne (retiré du compte source).
+  Bilan par compte : `accountRecap()` dans `billing.ts`.
+- Abonnement de jeu = `Subscription` avec `gameId` ; arrêté = `active: false` + `endedAt`. Les arrêtés ne s'affichent que sur la fiche du jeu.
+- Suppressions : `ConfirmButton` (`src/app/ConfirmButton.tsx`) demande confirmation.
 - `src/app/login`, `src/app/inscription` : hors du groupe, sans onglets.
 - `src/app/actions.ts` : toutes les server actions. `src/lib/billing.ts` : calculs et parseurs (testés).
 - `src/lib/auth.ts` : hash scrypt, cookie de session signé HMAC (`AUTH_SECRET`). `src/lib/session.ts` : `requireUser()`.

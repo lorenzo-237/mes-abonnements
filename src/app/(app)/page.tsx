@@ -3,11 +3,12 @@ import { Suspense } from "react";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import {
-  FREQUENCIES, cardStatus, parseCardFilter, parseTags, toggleCardFilter, daysFromNow, formatDate, formatEUR, formatExpiry, isFrequency, monthlyCents, nextPayment, yearlyCents,
+  FREQUENCIES, accountRecap, cardStatus, parseCardFilter, topRanks, parseTags, toggleCardFilter, daysFromNow, formatDate, formatEUR, formatExpiry, isFrequency, monthlyCents, nextPayment, yearlyCents,
 } from "@/lib/billing";
-import { createSubscription, deleteSubscription, updateSubscription } from "@/app/actions";
+import { createSubscription, deleteSubscription, markCancelled, updateSubscription } from "@/app/actions";
+import { ConfirmButton } from "@/app/ConfirmButton";
 import { SubscriptionForm } from "@/app/SubscriptionForm";
-import { Loading, PageTitle, statusChip } from "./ui";
+import { Loading, PageTitle, rankStyle, statusChip } from "./ui";
 import { Sheet } from "./Sheet";
 import { subscriptionFormOptions } from "./formOptions";
 
@@ -24,10 +25,15 @@ export default function Home({ searchParams }: PageProps<"/">) {
 
 async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   const userId = await requireUser();
-  const [user, allAccounts, subs, { cartes }, options] = await Promise.all([
+  const [user, allAccounts, subs, incomes, { cartes }, options] = await Promise.all([
     prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { soonDays: true } }),
     prisma.account.findMany({ where: { userId }, orderBy: { name: "asc" }, include: { cards: { orderBy: [{ expYear: "desc" }, { expMonth: "desc" }] } } }),
-    prisma.subscription.findMany({ where: { userId }, include: { card: { include: { account: true } }, email: true } }),
+    // Abonnements de jeux arrêtés : visibles seulement dans l'historique du jeu.
+    prisma.subscription.findMany({
+      where: { userId, NOT: { gameId: { not: null }, active: false } },
+      include: { card: { include: { account: true } }, email: true, game: { select: { emoji: true } } },
+    }),
+    prisma.income.findMany({ where: { userId } }),
     searchParams,
     subscriptionFormOptions(userId),
   ]);
@@ -45,7 +51,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
   const statusOf = new Map(allAccounts.flatMap((a) => a.cards.map((c) => [c.id, cardStatus(c.expMonth, c.expYear, today, user.soonDays)] as const)));
   const selected = parseCardFilter(cartes, [...statusOf.keys()]);
   const shown = (cardId: number) => selected.size === 0 || selected.has(cardId);
-  const accounts = allAccounts.filter((a) => a.cards.some((c) => shown(c.id)));
+  const accounts = selected.size === 0 ? allAccounts : allAccounts.filter((a) => a.cards.some((c) => shown(c.id)));
 
   const rows = subs
     .filter((s) => isFrequency(s.frequency) && shown(s.cardId))
@@ -58,6 +64,8 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
   const active = rows.filter((r) => r.active);
   const sum = (list: typeof rows, k: "monthly" | "yearly") => list.reduce((t, r) => t + r[k], 0);
   const upcoming = active.filter((r) => r.next <= daysFromNow(30));
+  const ranks = topRanks(active);
+  const toCancel = active.filter((r) => r.wantCancel);
   const emails = Object.entries(Object.groupBy(active.filter((r) => r.email), (r) => r.email!.address)).sort(([a], [b]) => a.localeCompare(b)) as [string, typeof rows][];
   const alerts = accounts
     .flatMap((a) => a.cards.map((c) => ({ ...c, account: a, status: statusOf.get(c.id)! })))
@@ -81,6 +89,28 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
     <>
       {statusOf.size > 1 && <CardFilter accounts={allAccounts} selected={selected} />}
       {rows.length === 0 && <p className="card p-6 text-center text-muted">Aucun abonnement sur ces cartes.</p>}
+
+      {/* À résilier */}
+      {toCancel.length > 0 && (
+        <section className="card space-y-2 border-warn/50 bg-warn-soft p-4">
+          <h2 className="font-bold text-warn">À résilier ({toCancel.length})</h2>
+          <ul className="space-y-2">
+            {toCancel.map((r) => (
+              <li key={r.id} className="flex items-center gap-3 text-sm">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold">{r.name}</p>
+                  <p className="text-xs text-muted">
+                    avant le <strong className="text-ink">{formatDate(r.next)}</strong> · {formatEUR(r.amountCents)} ({FREQUENCIES[r.f].label.toLowerCase()})
+                  </p>
+                </div>
+                <form action={markCancelled.bind(null, r.id)}>
+                  <button className="btn btn-ghost shrink-0 px-3 py-1.5 text-sm">C&apos;est résilié</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* Cartes à changer */}
       {alerts.map((c) => (
@@ -107,18 +137,39 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
         </div>
       </section>
 
-      {/* Par compte */}
+      {/* Bilan mensuel par compte : entrées − (abonnements + virements vers mes autres comptes) */}
       <section className="space-y-3">
-        <h2 className="text-lg font-bold">Par compte</h2>
-        <div className="grid grid-cols-2 gap-4">
+        <h2 className="text-lg font-bold">Par compte, chaque mois</h2>
+        <div className="grid gap-4 sm:grid-cols-2">
           {accounts.map((a) => {
             const list = active.filter((r) => r.card.accountId === a.id);
             const tags = parseTags(list.flatMap((r) => r.tagList).join(","));
+            const recap = accountRecap(a.id, incomes, sum(list, "monthly"));
+            const positive = recap.restCents >= 0;
             return (
-              <div key={a.id} className="card p-4">
-                <p className="font-semibold">{a.name}</p>
-                <p className="text-xl font-bold">{formatEUR(sum(list, "monthly"))}<span className="text-sm font-normal text-muted"> /mois</span></p>
-                <p className="text-xs text-muted">{formatEUR(sum(list, "yearly"))} /an · {list.length} abo.</p>
+              <div key={a.id} className="card space-y-2 p-4">
+                <div className="flex items-baseline justify-between gap-2">
+                  <p className="font-semibold">{a.name}</p>
+                  <p className="text-xs text-muted">{list.length} abo. · {formatEUR(sum(list, "yearly"))} /an</p>
+                </div>
+                <p className={`text-3xl font-bold tabular-nums ${positive ? "text-ok" : "text-danger"}`}>
+                  {formatEUR(recap.restCents)}<span className="text-sm font-normal text-muted"> reste /mois</span>
+                </p>
+                <dl className="space-y-0.5 text-sm tabular-nums">
+                  <div className="flex justify-between"><dt className="text-muted">Entrées</dt><dd className="text-ok">+ {formatEUR(recap.inCents)}</dd></div>
+                  <div className="flex justify-between"><dt className="text-muted">Abonnements</dt><dd>− {formatEUR(recap.subsCents)}</dd></div>
+                  {recap.transfersOutCents > 0 && (
+                    <div className="flex justify-between"><dt className="text-muted">Virements vers mes comptes</dt><dd>− {formatEUR(recap.transfersOutCents)}</dd></div>
+                  )}
+                </dl>
+                {!positive && (
+                  <p className="rounded-xl bg-danger-soft p-2 text-sm text-danger">
+                    À virer : <strong>{formatEUR(-recap.restCents)}</strong> par mois pour couvrir les abonnements.
+                  </p>
+                )}
+                {recap.inCents === 0 && (
+                  <Link href="/config?onglet=entrees" className="block text-xs font-semibold text-primary">+ Renseigner ce qui entre sur ce compte</Link>
+                )}
                 {tags.map((t) => (
                   <p key={t} className="text-xs text-muted">
                     dont {t} : {formatEUR(sum(list.filter((r) => r.tagList.some((x) => x.toLowerCase() === t.toLowerCase())), "monthly"))} /mois
@@ -128,6 +179,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
             );
           })}
         </div>
+        <p className="text-xs text-muted">Les abonnements annuels, semestriels… comptent pour leur part mensuelle : ce qui reste couvre aussi leur prochain renouvellement.</p>
       </section>
 
       {/* Par adresse mail */}
@@ -158,18 +210,23 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
         <ul className="space-y-3">
           {rows.map((r) => {
             const status = statusOf.get(r.cardId)!;
+            const rank = ranks.get(r.id);
             return (
               <li key={r.id}>
                 <Sheet
                   title={`Modifier « ${r.name} »`}
                   triggerLabel={`Modifier ${r.name}`}
-                  triggerClassName={`card flex w-full items-center gap-3 p-3 text-left ${r.active ? "" : "opacity-50"}`}
+                  triggerClassName={`card flex w-full items-center gap-3 p-3 text-left ${rank ? rankStyle[rank].card : ""} ${r.active ? "" : "opacity-50"}`}
                   trigger={<>
-                  <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-soft font-bold text-primary" aria-hidden>
-                    {r.name[0]?.toUpperCase()}
+                  <span className={`grid size-10 shrink-0 place-items-center rounded-full font-bold ${rank ? rankStyle[rank].avatar : "bg-primary-soft text-primary"}`} aria-hidden>
+                    {r.game?.emoji ?? r.name[0]?.toUpperCase()}
                   </span>
                   <span className="block min-w-0 flex-1">
-                    <span className="block truncate font-semibold">{r.name}</span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate font-semibold">{r.name}</span>
+                      {rank && <span className="chip shrink-0 bg-surface text-muted">Top {rank}</span>}
+                      {r.wantCancel && <span className="chip shrink-0 bg-warn-soft text-warn">à résilier</span>}
+                    </span>
                     <span className="flex flex-wrap items-center gap-1 text-xs text-muted">
                       {r.card.account.name} •••• {r.card.last4}
                       {status !== "ok" && <span className={`chip ${statusChip[status]}`}>{status === "expired" ? "expirée" : "expire bientôt"}</span>}
@@ -181,13 +238,14 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
                   <span className="block shrink-0 text-right">
                     <span className="block font-bold tabular-nums">{formatEUR(r.amountCents)}</span>
                     <span className="block text-xs text-muted">{FREQUENCIES[r.f].label}</span>
+                    {r.f !== "MONTHLY" && <span className="block text-xs font-semibold tabular-nums text-primary">≈ {formatEUR(r.monthly)} /mois</span>}
                     <span className="block text-xs font-medium tabular-nums">{r.active ? formatDate(r.next) : "Inactif"}</span>
                   </span>
                   </>}
                 >
                   <SubscriptionForm action={updateSubscription.bind(null, r.id)} cards={allCards} {...formOptions} values={r} submitLabel="Enregistrer" />
                   <form action={deleteSubscription.bind(null, r.id)} className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
-                    <button className="btn btn-ghost text-danger">Supprimer</button>
+                    <ConfirmButton message={`Supprimer définitivement « ${r.name} » ?`} className="btn btn-ghost text-danger">Supprimer</ConfirmButton>
                     <span className="text-xs text-muted">Ou décoche « Actif » pour le garder en historique.</span>
                   </form>
                 </Sheet>

@@ -1,15 +1,25 @@
 const EMOJIS = ["🎮", "⚔️", "🏎️", "⚽", "🧙", "🔫", "🧱", "🐉", "🏰", "🚀", "🃏", "🧟", "🐾", "🌍"];
 
-type Values = { name: string; emoji: string; notes: string | null; emailId: number | null };
+type Values = {
+  name: string;
+  emoji: string;
+  notes: string | null;
+  emailId: number | null;
+  purchaseCents: number | null;
+  purchaseDate: Date | null;
+  purchaseAccountId: number | null;
+};
 
 export function GameForm({
   action,
   emails,
+  accounts,
   values,
   submitLabel,
 }: {
   action: (formData: FormData) => Promise<void>;
   emails: { id: number; address: string }[];
+  accounts: { id: number; name: string }[];
   values?: Values;
   submitLabel: string;
 }) {
@@ -35,6 +45,24 @@ export function GameForm({
           {emails.map((e) => <option key={e.id} value={e.id}>{e.address}</option>)}
         </select>
       </label>
+      <fieldset className="grid gap-3 rounded-xl border border-line p-3 sm:grid-cols-3">
+        <legend className="px-1 text-sm font-medium">Achat unique <span className="font-normal text-muted">(facultatif)</span></legend>
+        <label className="grid gap-1 text-sm font-medium">
+          Prix (€)
+          <input name="purchaseAmount" inputMode="decimal" placeholder="59,99" defaultValue={values?.purchaseCents != null ? (values.purchaseCents / 100).toFixed(2).replace(".", ",") : ""} className="field" />
+        </label>
+        <label className="grid gap-1 text-sm font-medium">
+          Date d&apos;achat
+          <input type="date" name="purchaseDate" defaultValue={values?.purchaseDate?.toISOString().slice(0, 10)} className="field" />
+        </label>
+        <label className="grid gap-1 text-sm font-medium">
+          Compte
+          <select name="purchaseAccountId" defaultValue={values?.purchaseAccountId ?? ""} className="field">
+            <option value="">—</option>
+            {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </label>
+      </fieldset>
       <label className="grid gap-1 text-sm font-medium">
         Notes
         <textarea name="notes" rows={3} defaultValue={values?.notes ?? ""} placeholder="Pseudo, plateforme, codes de secours…" className="field" />

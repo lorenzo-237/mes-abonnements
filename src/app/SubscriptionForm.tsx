@@ -11,6 +11,7 @@ type Values = {
   tags: string | null;
   emailId: number | null;
   active: boolean;
+  wantCancel: boolean;
   category: string | null;
   notes: string | null;
 };
@@ -86,6 +87,9 @@ export function SubscriptionForm({
       <div className="flex flex-wrap items-center gap-5 font-medium sm:col-span-2">
         <label className="flex items-center gap-2">
           <input type="checkbox" className="size-5 accent-primary" name="active" defaultChecked={v?.active ?? true} /> Actif
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" className="size-5 accent-primary" name="wantCancel" defaultChecked={v?.wantCancel} /> Souhaite résilier
         </label>
         <button className={`${button} w-full sm:ml-auto sm:w-auto`}>{submitLabel}</button>
       </div>

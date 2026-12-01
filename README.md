@@ -61,4 +61,11 @@ Sauvegarde : `pg_dump -Fc abonnements > abonnements-$(date +%F).dump` en cron ; 
 - **Cartes** : alerte 90 jours avant la fin du mois d'expiration. Quand tu reçois la nouvelle carte, ajoute-la puis
   « Tout basculer » depuis l'ancienne ; une carte sans abonnement peut être supprimée.
 - **Actif** décoché : gardé dans la liste mais exclu des totaux.
+- **Top 6** : les 6 abonnements les plus chers (en équivalent mensuel, selon le filtre de cartes) ont chacun leur couleur.
+- **Souhaite résilier** : affiché en haut de l'accueil avec la date limite (prochain prélèvement) ; « C'est résilié » le passe inactif.
+- **Entrées d'argent** (Réglages › Entrées) : ce qui arrive chaque mois sur un compte. Entrée extérieure (salaire,
+  remboursement) = ajout seul ; virement depuis un autre de mes comptes = ajouté ici et retiré de l'autre.
+  L'accueil affiche par compte : entrées − abonnements − virements sortants = reste (vert / rouge, avec le montant à virer).
+- **Jeux** : achat unique (prix, date, compte) et/ou abonnements successifs (démarrer, arrêter, reprendre) avec historique
+  et total dépensé. L'abonnement en cours d'un jeu apparaît dans le suivi des abonnements.
 - Tests des calculs : `npm test`.

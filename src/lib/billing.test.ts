@@ -1,7 +1,7 @@
 // Lancer avec : npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nextPayment, monthlyCents, parseAmountToCents, isFrequency, cardStatus, parseExpiry, formatExpiry, parseTags, parseCardFilter, toggleCardFilter } from "./billing.ts";
+import { nextPayment, monthlyCents, parseAmountToCents, isFrequency, cardStatus, parseExpiry, formatExpiry, parseTags, parseCardFilter, toggleCardFilter, paymentsBetween, topRanks, accountRecap } from "./billing.ts";
 
 const d = (s: string) => new Date(s + "T00:00:00Z");
 const iso = (x: Date) => x.toISOString().slice(0, 10);
@@ -60,4 +60,37 @@ test("filtre de cartes", () => {
   assert.equal(toggleCardFilter(new Set([4]), [4]), "");
   assert.equal(toggleCardFilter(new Set([4]), [1, 4]), "1,4"); // compte partiellement actif -> tout le compte
   assert.equal(toggleCardFilter(new Set([1, 4, 7]), [1, 4]), "7"); // compte entièrement actif -> retiré
+});
+
+test("semestriel", () => {
+  assert.equal(iso(nextPayment(d("2026-03-15"), "SEMIANNUAL", d("2026-11-30"))), "2027-03-15");
+  assert.equal(monthlyCents(600, "SEMIANNUAL"), 100);
+});
+
+test("nombre de prélèvements (historique)", () => {
+  assert.equal(paymentsBetween(d("2026-01-10"), "MONTHLY", d("2026-03-10")), 3); // bornes incluses
+  assert.equal(paymentsBetween(d("2026-01-10"), "MONTHLY", d("2026-03-09")), 2);
+  assert.equal(paymentsBetween(d("2026-05-01"), "MONTHLY", d("2026-04-30")), 0); // pas encore commencé
+});
+
+test("top des abonnements les plus chers", () => {
+  const rows = [100, 900, 300, 900, 50, 0, 200, 400, 700, 10].map((monthly, id) => ({ id, monthly }));
+  const r = topRanks(rows);
+  assert.equal(r.get(1), 1);
+  assert.equal(r.get(3), 1); // même prix, même rang
+  assert.equal(r.get(8), 2);
+  assert.equal(r.get(0), 6);
+  assert.equal(r.has(4), false);
+  assert.equal(r.has(5), false); // gratuit : jamais classé
+});
+
+test("bilan d'un compte", () => {
+  const CIC = 1, SUMERIA = 2;
+  const incomes = [
+    { accountId: CIC, fromAccountId: null, amountCents: 200000 }, // salaire
+    { accountId: CIC, fromAccountId: null, amountCents: 50000 }, // remboursement loyer
+    { accountId: SUMERIA, fromAccountId: CIC, amountCents: 5000 }, // virement CIC -> Sumeria
+  ];
+  assert.deepEqual(accountRecap(CIC, incomes, 3000), { inCents: 250000, transfersOutCents: 5000, subsCents: 3000, outCents: 8000, restCents: 242000 });
+  assert.equal(accountRecap(SUMERIA, incomes, 6000).restCents, -1000); // il manque 10 € par mois
 });

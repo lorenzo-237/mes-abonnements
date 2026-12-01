@@ -4,6 +4,7 @@ export const FREQUENCIES = {
   WEEKLY: { label: "Hebdomadaire", perYear: 52 },
   MONTHLY: { label: "Mensuel", perYear: 12 },
   QUARTERLY: { label: "Trimestriel", perYear: 4 },
+  SEMIANNUAL: { label: "Semestriel", perYear: 2 },
   YEARLY: { label: "Annuel", perYear: 1 },
 } as const;
 
@@ -11,7 +12,7 @@ export type Frequency = keyof typeof FREQUENCIES;
 
 export const isFrequency = (f: string): f is Frequency => Object.hasOwn(FREQUENCIES, f);
 
-const MONTHS: Record<Exclude<Frequency, "WEEKLY">, number> = { MONTHLY: 1, QUARTERLY: 3, YEARLY: 12 };
+const MONTHS: Record<Exclude<Frequency, "WEEKLY">, number> = { MONTHLY: 1, QUARTERLY: 3, SEMIANNUAL: 6, YEARLY: 12 };
 
 // n-ième échéance après `start`. Le 31 devient le dernier jour des mois courts.
 export function addPeriods(start: Date, f: Frequency, n: number): Date {
@@ -31,10 +32,35 @@ export function nextPayment(start: Date, f: Frequency, today = new Date()): Date
   return d;
 }
 
+// Nombre de prélèvements entre `start` et `end` inclus (historique d'un abonnement arrêté ou en cours).
+export function paymentsBetween(start: Date, f: Frequency, end: Date): number {
+  let n = 0;
+  while (addPeriods(start, f, n).getTime() <= end.getTime()) n++;
+  return n;
+}
+
+// Aujourd'hui à minuit UTC, comme les dates saisies dans les formulaires.
+export const todayUTC = () => new Date(new Date().toISOString().slice(0, 10) + "T00:00:00Z");
+
 export const daysFromNow = (n: number) => new Date(Date.now() + n * 86_400_000);
 
 export const yearlyCents = (amountCents: number, f: Frequency) => amountCents * FREQUENCIES[f].perYear;
 export const monthlyCents = (amountCents: number, f: Frequency) => yearlyCents(amountCents, f) / 12;
+
+// Rang (1 à 6) des abonnements les plus chers, par prix distinct : deux abonnements au même prix ont la même couleur.
+export function topRanks<T extends { id: number; monthly: number }>(rows: T[], count = 6): Map<number, number> {
+  const prices = [...new Set(rows.map((r) => r.monthly).filter((m) => m > 0))].sort((a, b) => b - a).slice(0, count);
+  return new Map(rows.filter((r) => prices.includes(r.monthly)).map((r) => [r.id, prices.indexOf(r.monthly) + 1]));
+}
+
+// Bilan mensuel d'un compte. Une entrée avec fromAccountId est un virement entre mes comptes : elle sort de ce compte-là.
+export type IncomeFlow = { accountId: number; fromAccountId: number | null; amountCents: number };
+export function accountRecap(accountId: number, incomes: IncomeFlow[], subsMonthlyCents: number) {
+  const inCents = incomes.filter((i) => i.accountId === accountId).reduce((t, i) => t + i.amountCents, 0);
+  const transfersOutCents = incomes.filter((i) => i.fromAccountId === accountId).reduce((t, i) => t + i.amountCents, 0);
+  const outCents = subsMonthlyCents + transfersOutCents;
+  return { inCents, transfersOutCents, subsCents: subsMonthlyCents, outCents, restCents: inCents - outCents };
+}
 
 // Une carte est valable jusqu'à la fin de son mois d'expiration.
 export type CardStatus = "expired" | "soon" | "ok";
